@@ -139,7 +139,7 @@ systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-comp
 | **F9** | Modo escritorio ⇄ modo juego (solo si miras una ventana). En modo escritorio el personaje, la cámara y el menú de pausa quedan bloqueados; ratón y teclado van a las ventanas. El cursor se mueve con el ratón y salta entre ventanas. |
 | **F10** | Trae la ventana activa a 2,5 m frente al jugador, mirando a la cámara. Si no hay ninguna, abre una terminal |
 | **Shift+F10** | Abre una terminal nueva |
-| **Ctrl+F10** | Cierra la ventana apuntada |
+| **Shift+F9** | Cierra la ventana apuntada (no Ctrl+F10: en KDE es un atajo global de KWin) |
 | **F11 + rueda** | Escala el tamaño físico (metros) de la ventana apuntada |
 | **Shift+F11 + rueda** | Cambia la resolución en píxeles de la ventana apuntada |
 | **F12** | Ancla / desancla la ventana apuntada al vehículo en el que vas (o a tu personaje si vas a pie) |
@@ -166,13 +166,28 @@ Problemas frecuentes:
   corre dentro del contenedor pressure-vessel, que comparte `/dev` con el sistema.)
 - **Las ventanas tiemblan o "nadan" al girar la cámara** → cambia `CameraLatencyFrames` (0/1/2)
   en `SpatialWayland.ini`. El hilo de script y el de render de RAGE van desfasados.
-- **El cursor va muy rápido o muy lento** → `MouseSensitivity` en el `.ini`.
+- **El cursor va muy rápido o muy lento** → `MouseSensitivity` en el `.ini` (0.08 ≈ 1:1,
+  calibrado en la BC-250 con la sensibilidad de ratón por defecto de GTA).
+- **Ctrl+F9 / Ctrl+F10 abren la vista de ventanas de KDE** → son atajos globales de KWin; por eso
+  el plugin no usa esas combinaciones.
 - **F12 hace capturas de pantalla** → es el atajo de Steam; cámbialo en Steam → Ajustes → En la partida.
 - **`@`, `#`, `€` (AltGr) no salen** → arranca el compositor con `GTA_WM_XKB_LAYOUT=es`.
 - **Chromium/Electron no muestran nada** → solo hay `wl_shm` (sin dmabuf); usa
   `--ozone-platform=wayland --disable-gpu`. Firefox, GTK, Qt y terminales funcionan sin más.
 
-## 7. Límites conocidos
+## 7. Estado: probado en la BC-250 (2026-12-16)
+
+Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (Bazzite):
+
+- El `.asi` (MinGW) carga, `D3DCompile` de Proton compila los shaders y el renderer D3D11 dibuja
+  sobre DXVK; la región IPC se mapea desde Wine vía `Z:\dev\shm` y se sincroniza con el compositor.
+- Konsole (flatpak) y kwrite aparecen como paneles 3D; F10, Shift+F10, F9 (modo escritorio con
+  cursor, clics y menús desplegables), escritura con teclado real (distribución `es`), F11+rueda,
+  F12 (anclado al jugador, sigue al caminar) y Shift+F9 verificados con entrada real (ydotool).
+- Persistencia: la posición de cada ventana se restaura al reiniciar GTA; el compositor sobrevive
+  a los cierres del juego y republica las ventanas al reconectarse.
+
+## 8. Límites conocidos
 
 - Las ventanas se dibujan **por encima del mundo**: desde el callback de Present no hay acceso
   al buffer de profundidad del juego, así que los edificios no las tapan (entre ellas sí se

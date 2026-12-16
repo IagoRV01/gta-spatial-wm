@@ -105,6 +105,23 @@ void SpatialManager::read_player() {
     ped_ = nat::player_ped_id();
     in_vehicle_ = ped_ != 0 && nat::is_ped_in_any_vehicle(ped_, false);
     vehicle_ = in_vehicle_ ? nat::get_vehicle_ped_is_in(ped_, false) : 0;
+    // Justo al cargar, la cámara es la de transición (a decenas de metros del jugador):
+    // colocar ahí una ventana la dejaría lejos o detrás de la cámara de juego.
+    // Además, tras cargar, el juego teletransporta al jugador a su punto de guardado unos
+    // segundos después: se exige que todo se mantenga estable 6 s y un salto de >20 m entre
+    // ticks (teletransporte, muerte, cambio de personaje) reinicia la cuenta.
+    bool ok = false;
+    if (ped_ != 0 && nat::does_entity_exist(ped_)) {
+        const Vec3 ped_pos = v3(nat::get_entity_coords(ped_, true));
+        const bool teleported = length(ped_pos - last_ped_pos_) > 20.0f;
+        last_ped_pos_ = ped_pos;
+        ok = !teleported && nat::is_player_control_on(nat::player_id()) && nat::is_screen_faded_in() &&
+             nat::is_gameplay_cam_rendering() && length(ped_pos - camera_.pos) < 15.0f;
+    }
+    const uint64_t now = GetTickCount64();
+    if (!ok) ready_since_ms_ = 0;
+    else if (ready_since_ms_ == 0) ready_since_ms_ = now;
+    gameplay_ready_ = ok && now - ready_since_ms_ >= 6000;
 }
 
 bool SpatialManager::entity_frame(int entity, EntityFrame& f) const {
@@ -215,7 +232,7 @@ void SpatialManager::apply_samples(const SlotSample* samples) {
     // Ventanas nuevas sin colocación: aparecen frente al jugador.
     for (uint32_t i = 0; i < kMaxSlots; ++i) {
         PanelState& p = panels_[i];
-        if (p.active && p.mapped && !p.placed && p.pixel_width > 0) {
+        if (gameplay_ready_ && p.active && p.mapped && !p.placed && p.pixel_width > 0) {
             place_in_front(i);
             notify("Ventana: %s", p.title[0] ? p.title : "(sin título)");
         }
@@ -336,6 +353,9 @@ void SpatialManager::place_in_front(uint32_t index) {
     p.anchor_entity = 0;
     compute_basis(index);
     save_placement(index);
+    log_line("Slot %u colocado en (%.2f, %.2f, %.2f) yaw=%.1f pitch=%.1f | cámara (%.2f, %.2f, %.2f) fwd (%.2f, %.2f, %.2f)",
+             index, center.x, center.y, center.z, p.yaw_deg, p.pitch_deg, camera_.pos.x, camera_.pos.y,
+             camera_.pos.z, camera_.forward.x, camera_.forward.y, camera_.forward.z);
 }
 
 void SpatialManager::toggle_anchor(uint32_t index) {
@@ -439,6 +459,10 @@ void SpatialManager::handle_desktop() {
     nat::disable_all_control_actions(nat::kPadPlayer);
     nat::disable_all_control_actions(nat::kPadCamera);
     nat::disable_all_control_actions(nat::kPadFrontend);
+    // Sin entrada el personaje "se aburre" y GTA activa su cámara cinemática de inactividad,
+    // que desplazaría las ventanas bajo el cursor.
+    nat::invalidate_idle_cam();
+    nat::invalidate_cinematic_vehicle_idle_mode();
 
     const float aspect = g_screen_aspect.load(std::memory_order_relaxed);
     const float sens = config().mouse_sensitivity;
@@ -546,7 +570,7 @@ void SpatialManager::handle_hotkeys(uint32_t hotkeys) {
         ipc.push(kEvSpawn, kNoSlot, 0, 0, kSpawnTerminal, 0, 0);
         notify("Abriendo terminal nueva…");
     }
-    if (hotkeys & kHotkeyF10Ctrl) {
+    if (hotkeys & kHotkeyClose) {
         const int s = target_.slot >= 0 ? target_.slot : active_slot();
         if (s >= 0) {
             ipc.push(kEvClose, uint32_t(s), 0, 0, 0, 0, 0);

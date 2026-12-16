@@ -54,7 +54,7 @@ void load_config(HMODULE module) {
 
     Config c;
     c.camera_latency_frames = read_int(ini, "CameraLatencyFrames", c.camera_latency_frames, 0, 3);
-    c.mouse_sensitivity = read_float(ini, "MouseSensitivity", c.mouse_sensitivity, 0.05f, 5.0f);
+    c.mouse_sensitivity = read_float(ini, "MouseSensitivity", c.mouse_sensitivity, 0.005f, 5.0f);
     c.default_width_m = read_float(ini, "DefaultWidthMeters", c.default_width_m, 0.25f, 25.0f);
     c.spawn_distance_m = read_float(ini, "SpawnDistance", c.spawn_distance_m, 0.5f, 20.0f);
     c.spawn_height_m = read_float(ini, "SpawnHeight", c.spawn_height_m, -2.0f, 5.0f);

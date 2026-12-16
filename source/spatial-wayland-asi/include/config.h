@@ -7,7 +7,9 @@ struct Config {
     // Frames de retraso entre el hilo de script (cámara) y el hilo de render (Present).
     // Si los paneles "flotan" o tiemblan al girar la cámara, prueba 0, 1 o 2.
     int camera_latency_frames = 1;
-    float mouse_sensitivity = 0.6f;   // fracción de pantalla por unidad de INPUT_LOOK
+    // Fracción de pantalla por unidad de INPUT_LOOK. 0.08 ≈ 1:1 con el ratón (medido en la
+    // BC-250 con la sensibilidad de ratón por defecto de GTA).
+    float mouse_sensitivity = 0.08f;
     float default_width_m = 1.6f;     // ancho inicial del plano en metros
     float spawn_distance_m = 2.5f;    // distancia frente al jugador (F10)
     float spawn_height_m = 0.45f;     // altura sobre las coordenadas del ped

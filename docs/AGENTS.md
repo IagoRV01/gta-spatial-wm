@@ -60,7 +60,7 @@ paquete -devel y no se puede instalar).
 
 ```bash
 python scripts/bc250.py sync                                   # sube source/ y scripts/
-python scripts/bc250.py run 'scripts/bc250_compositor.sh restart'   # compositor de pruebas
+python scripts/bc250.py run 'scripts/bc250_compositor.sh restart'   # compositor de pruebas (SIGTERM = salida limpia)
 python scripts/bc250.py run 'GTA_WM_TERMINAL="flatpak run org.kde.konsole" scripts/bc250_compositor.sh restart'
 python scripts/bc250.py run 'python3 scripts/shm_probe.py run spawn "wait-mapped 1 40" \
     "focus 0" "type 0 echo hola" "key 0 enter" "sleep 1" "frame 0 frames/x.png"'
@@ -91,10 +91,38 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
 ## GTA V en la BC-250
 
 - GTA V **Legacy** (app 271590) en `~/.local/share/Steam/steamapps/common/Grand Theft Auto V`
-  (Wine lo ve como `S:\steamapps\...`). Steam corre en segundo plano (`bazzite-steam -silent`).
-- La carpeta del juego tiene mods del usuario (ScriptHookV, Menyoo, ReShade, GoriOnline,
-  LocalOnline…). **No tocar ni borrar nada que no sea nuestro.** `~/gta-instancias/gta-instancia.sh`
-  (del usuario) trata cualquier archivo no vanilla como mod.
-- Lanzar: `steam steam://rungameid/271590` (`-nobattleye` ya está en `args.txt`).
-- Nuestros archivos en el juego (`SpatialWayland.asi`, `.ini`, `.log`) se retiran al terminar
-  cada sesión de pruebas.
+  (Wine lo ve como `S:\steamapps\...`). Steam corre en segundo plano (`-steamdeck -silent`).
+- **Ludora** (`~/ludora/ludora`, CLI de la herramienta del usuario) gestiona los mods como
+  instancias *overlay*: la instalación de Steam queda vanilla y los archivos entran solo mientras
+  dura la sesión. `mods` = montaje completo del usuario (**no tocar**); `spatialwayland` = la
+  nuestra: solo `ScriptHookV.dll`, `dinput8.dll`, `SpatialWayland.asi/.ini`.
+- Todo con `scripts/bc250_gta.sh` (usa Ludora con el entorno de la sesión gráfica, que Steam
+  necesita: sin `DISPLAY`/`XAUTHORITY`/`DBUS_SESSION_BUS_ADDRESS` el juego no arranca):
+  ```
+  scripts/bc250_gta.sh stop && scripts/bc250_gta.sh update && scripts/bc250_gta.sh start
+  scripts/bc250_gta.sh wait-ingame 120     # ~2 min hasta "Launching main() for SpatialWayland.asi"
+  scripts/bc250_gta.sh log 20 / shot frames/x.png / status
+  ```
+- Entrada real: `scripts/bc250_input.sh start|tap <evdev>|move dx dy|click|wheel n` (ydotool;
+  F9=67, F10=68, F11=87, F12=88, Shift=42, W=17, Esc=1, Enter=28). Pasa por el callback de teclado
+  de ScriptHookV igual que un teclado físico.
+- El log del plugin escribe cada 5 s una línea `render:` con paneles dibujados, distancia y posición
+  en clip space del primer panel (`w` < 0 = detrás de la cámara).
+
+### Trampas de GTA ya encontradas
+
+- Con el montaje completo de mods del usuario, en esta máquina la historia se quedaba colgada en
+  "Entering Story Mode" (también sin nuestro plugin). Para probar, usar la instancia `spatialwayland`.
+- La partida guardada de la instancia vanilla tiene estrellas de búsqueda: Michael muere a menudo
+  y reaparece en el hospital (Mount Zonah). F10 vuelve a traer la ventana.
+- Tras cargar, el juego usa una cámara de transición y luego **teletransporta** al jugador: la
+  colocación automática espera 6 s de estabilidad (control activo, sin fundido, cámara de juego a
+  <15 m del jugador, sin saltos de >20 m).
+- En modo escritorio hay que llamar a `INVALIDATE_IDLE_CAM` cada tick o GTA activa la cámara
+  cinemática de inactividad y las ventanas se mueven bajo el cursor.
+- Ctrl+F9/Ctrl+F10 los captura KWin (vista de ventanas): si se abre por error, Esc la cierra.
+- `pkill -f "GTA5.exe"` dentro de `bc250.py run` mata la propia shell SSH (su línea de comandos
+  contiene el patrón): usar `'[G]TA5\.exe'`.
+- `MouseSensitivity` 0.08 ≈ 1:1 (medido: con 0.6, 40 px de ratón movían el cursor 365 px).
+- Al terminar: `bc250_gta.sh stop`, `bc250_compositor.sh stop`, `bc250_input.sh stop`; no debe
+  quedar nada nuestro en la carpeta del juego, en `/dev/shm` ni en `$XDG_RUNTIME_DIR`.

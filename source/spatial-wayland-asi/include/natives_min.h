@@ -13,6 +13,8 @@ using Vehicle = int;
 
 // ---- PLAYER / PED ----
 inline Ped player_ped_id() { return shv::invoke<int>(0xD80958FC74E988A6ull); }
+inline int player_id() { return shv::invoke<int>(0x4F8644AF03D0E0D6ull); }
+inline bool is_player_control_on(int player) { return shv::invoke<int>(0x49C32D60007AFA47ull, player) != 0; }
 inline bool is_ped_in_any_vehicle(Ped ped, bool at_get_in) {
     return shv::invoke<int>(0x997ABD671D25CA0Bull, ped, static_cast<int>(at_get_in)) != 0;
 }
@@ -39,6 +41,10 @@ inline Vector3 get_final_rendered_cam_rot(int rotation_order) {
     return shv::invoke<Vector3>(0x5B4E4C817FCC2DFBull, rotation_order);
 }
 inline float get_final_rendered_cam_fov() { return shv::invoke<float>(0x80EC114669DAEFF4ull); }
+inline bool is_screen_faded_in() { return shv::invoke<int>(0x5A859503B0C08678ull) != 0; }
+// Impiden que GTA active la cámara cinemática de inactividad (a pie / en vehículo).
+inline void invalidate_idle_cam() { shv::invoke<void>(0xF4F2C0D4EE209E20ull); }
+inline void invalidate_cinematic_vehicle_idle_mode() { shv::invoke<void>(0x9E4CFFF989258472ull); }
 
 // ---- PAD ----
 inline void disable_all_control_actions(int pad) { shv::invoke<void>(0x5F4B6931816E599Bull, pad); }

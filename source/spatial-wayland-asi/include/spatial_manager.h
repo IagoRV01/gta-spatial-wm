@@ -89,6 +89,11 @@ private:
     int ped_ = 0;
     int vehicle_ = 0;
     bool in_vehicle_ = false;
+    // Partida estable (control del jugador, sin fundido, cámara de juego cerca del jugador):
+    // condición para la colocación automática de ventanas nuevas.
+    bool gameplay_ready_ = false;
+    uint64_t ready_since_ms_ = 0;  // desde cuándo se cumplen las condiciones sin interrupción
+    Vec3 last_ped_pos_;
 
     bool ready_ = false;
     uint64_t epoch_ = ~0ull;

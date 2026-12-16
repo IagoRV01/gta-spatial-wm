@@ -61,13 +61,13 @@ void on_keyboard(DWORD key, WORD /*repeats*/, BYTE scan_code, BOOL is_extended, 
     if (key == kVkF9 || key == kVkF10 || key == kVkF12) {
         if (pressed && !repeat) {
             uint32_t bit = 0;
+            const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             if (key == kVkF9) {
-                bit = kHotkeyF9;
+                // Ctrl+F9/F10 son atajos globales de KWin (Present Windows): no llegan al juego.
+                bit = shift ? kHotkeyClose : kHotkeyF9;
             } else if (key == kVkF12) {
                 bit = kHotkeyF12;
-            } else if (GetAsyncKeyState(VK_CONTROL) & 0x8000) {
-                bit = kHotkeyF10Ctrl;
-            } else if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
+            } else if (shift) {
                 bit = kHotkeyF10Shift;
             } else {
                 bit = kHotkeyF10;

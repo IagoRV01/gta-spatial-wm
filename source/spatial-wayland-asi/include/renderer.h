@@ -65,4 +65,11 @@ private:
 
     GpuSlot slots_[gtwl::kMaxSlots];
     uint64_t ipc_epoch_ = 0;
+
+    // Diagnóstico periódico (SpatialWayland.log): ayuda a depurar sin ver la pantalla.
+    uint64_t frame_counter_ = 0;
+    uint64_t last_stats_ms_ = 0;
+    uint32_t stats_drawn_ = 0;
+    uint32_t stats_skipped_ = 0;
+    bool logged_msaa_ = false;
 };

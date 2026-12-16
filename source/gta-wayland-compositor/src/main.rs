@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use calloop::generic::Generic;
+use calloop::signals::{Signal, Signals};
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, Interest, Mode, PostAction};
 use smithay::reexports::wayland_server::Display;
@@ -175,6 +176,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         TimeoutAction::ToDuration(TICK)
     })?;
 
+    // SIGTERM/SIGINT: salida limpia (se borra el socket al soltar ListeningSocketSource y,
+    // después del bucle, el archivo de /dev/shm). El plugin remapea si el archivo cambia.
+    let loop_signal = event_loop.get_signal();
+    handle.insert_source(Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?, move |event, _, _| {
+        info!(signal = ?event.signal(), "señal recibida: cerrando");
+        loop_signal.stop();
+    })?;
+
     info!("escuchando en WAYLAND_DISPLAY={socket_name}");
     for cmd in &autostart {
         state.spawn_command(cmd);
@@ -185,5 +194,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             warn!(%err, "flush de clientes fallido");
         }
     })?;
+    drop(event_loop);
+    drop(state);
+    if let Err(err) = std::fs::remove_file(SHM_PATH) {
+        warn!(%err, "no se pudo borrar {SHM_PATH}");
+    }
+    info!("compositor cerrado");
     Ok(())
 }

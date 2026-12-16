@@ -2,6 +2,7 @@
 
 #include <d3dcompiler.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include "config.h"
@@ -476,7 +477,10 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
     for (uint32_t i = 0; i < snap.panel_count && i < kMaxSlots; ++i) {
         const PanelView& p = snap.panels[i];
         const GpuSlot& g = slots_[p.slot];
-        if (!g.has_frame || !g.srv || g.generation != p.generation) continue;
+        if (!g.has_frame || !g.srv || g.generation != p.generation) {
+            ++stats_skipped_;
+            continue;
+        }
         order[count] = i;
         dist[i] = length(p.basis.center - snap.camera.pos);
         ++count;
@@ -554,6 +558,32 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
         write_constants(pc);
         c->PSSetShaderResources(0, 1, &g.srv);
         c->Draw(4, 0);
+        ++stats_drawn_;
+    }
+
+    // Diagnóstico cada ~5 s: dónde cae el centro del primer panel en clip space.
+    const uint64_t now = GetTickCount64();
+    if (now - last_stats_ms_ >= 5000) {
+        last_stats_ms_ = now;
+        char panel_info[256] = "sin paneles";
+        if (snap.panel_count > 0) {
+            const PanelView& p = snap.panels[0];
+            const GpuSlot& g = slots_[p.slot];
+            const XMMATRIX wvp = XMMatrixMultiply(panel_world_matrix_camera_relative(p.basis, snap.camera.pos), view_proj);
+            const XMVECTOR clip = XMVector4Transform(XMVectorSet(0, 0, 0, 1), wvp);
+            const float w = XMVectorGetW(clip);
+            std::snprintf(panel_info, sizeof(panel_info),
+                          "slot %u gen %u/%u tex=%ux%u has_frame=%d dist=%.2fm clip=(%.2f,%.2f,%.3f,w=%.2f) ndc=(%.2f,%.2f)",
+                          p.slot, p.generation, g.generation, g.width, g.height, g.has_frame ? 1 : 0,
+                          length(p.basis.center - snap.camera.pos), XMVectorGetX(clip), XMVectorGetY(clip),
+                          XMVectorGetZ(clip), w, w != 0 ? XMVectorGetX(clip) / w : 0.0f,
+                          w != 0 ? XMVectorGetY(clip) / w : 0.0f);
+        }
+        log_line("render: frames=%llu bb=%ux%u paneles=%u dibujados=%u omitidos=%u cam=(%.1f,%.1f,%.1f) fov=%.1f | %s",
+                 static_cast<unsigned long long>(frame_counter_), width, height, snap.panel_count, stats_drawn_,
+                 stats_skipped_, snap.camera.pos.x, snap.camera.pos.y, snap.camera.pos.z, snap.camera.fov_y_deg,
+                 panel_info);
+        stats_drawn_ = stats_skipped_ = 0;
     }
 
     if (snap.screen_cursor_visible) {
@@ -583,6 +613,7 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
     } leave{in_present_};
 
     if (failed_ || !swap_chain) return;
+    ++frame_counter_;
     if (!ensure_device(swap_chain)) return;
 
     ID3D11Texture2D* back_buffer = nullptr;
@@ -628,6 +659,11 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
     }
     back_buffer->Release();
 
+    if (bb.SampleDesc.Count > 1 && !logged_msaa_) {
+        log_line("Back buffer MSAA x%u (formato %d): no soportado, no se dibuja", bb.SampleDesc.Count,
+                 static_cast<int>(bb.Format));
+        logged_msaa_ = true;
+    }
     if (bb.SampleDesc.Count > 1 || !ensure_depth(bb.Width, bb.Height)) {
         rtv->Release();
         return;

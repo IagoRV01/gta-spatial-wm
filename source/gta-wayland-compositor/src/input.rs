@@ -97,6 +97,11 @@ pub fn check_client_liveness(state: &mut GtaWm) {
             state.input.client_attached = true;
             state.ipc.set_client_attached(true);
             info!("GTA V conectado a la memoria compartida");
+            // El plugin descarta lo que hubiera en los buffers al (re)conectarse: se vuelve a
+            // publicar cada ventana para que aparezcan aunque estén quietas.
+            for slot in state.slots.iter_mut().flatten() {
+                slot.dirty = true;
+            }
         }
     } else if state.input.client_attached && state.input.last_heartbeat_change.elapsed() > CLIENT_TIMEOUT {
         state.input.client_attached = false;

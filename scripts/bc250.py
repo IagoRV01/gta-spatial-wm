@@ -25,6 +25,9 @@ import paramiko  # noqa: E402
 
 REMOTE_ROOT = "gta-spatial-wm-dev"
 
+# La consola de Windows usa cp1252: sin esto, un carácter Unicode en la salida remota aborta el script.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 
 def load_secret():
     cfg = {}
