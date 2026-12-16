@@ -1,0 +1,5 @@
+# El proyecto se compila y ejecuta en Linux: LF siempre, también al hacer checkout en Windows.
+* text=auto eol=lf
+*.asi binary
+*.dll binary
+*.a binary

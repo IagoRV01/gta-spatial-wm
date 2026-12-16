@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=GTA V Spatial WM
+Comment=Sesión gamescope con GTA V como entorno 3D y ventanas Wayland flotando en Los Santos
+Exec=/usr/local/bin/start-gta-wm.sh --session
+TryExec=/usr/local/bin/start-gta-wm.sh
+Type=Application
+DesktopNames=gamescope
+Keywords=gta;gamescope;wayland;spatial;

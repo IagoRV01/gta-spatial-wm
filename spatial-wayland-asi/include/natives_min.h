@@ -1,0 +1,83 @@
+// natives_min.h — los nativos de GTA V que usa el plugin, con sus hashes originales
+// (ScriptHookV traduce los hashes clásicos a los de la versión del juego en ejecución).
+// SOLO se pueden llamar desde el hilo de script (la función registrada con scriptRegister).
+#pragma once
+
+#include "shv.h"
+
+namespace nat {
+
+using Entity = int;
+using Ped = int;
+using Vehicle = int;
+
+// ---- PLAYER / PED ----
+inline Ped player_ped_id() { return shv::invoke<int>(0xD80958FC74E988A6ull); }
+inline bool is_ped_in_any_vehicle(Ped ped, bool at_get_in) {
+    return shv::invoke<int>(0x997ABD671D25CA0Bull, ped, static_cast<int>(at_get_in)) != 0;
+}
+inline Vehicle get_vehicle_ped_is_in(Ped ped, bool last_vehicle) {
+    return shv::invoke<int>(0x9A9112A0FE9A4713ull, ped, static_cast<int>(last_vehicle));
+}
+
+// ---- ENTITY ----
+inline bool does_entity_exist(Entity entity) { return shv::invoke<int>(0x7239B21A38F536BAull, entity) != 0; }
+inline Vector3 get_entity_coords(Entity entity, bool alive) {
+    return shv::invoke<Vector3>(0x3FEF770D40960D5Aull, entity, static_cast<int>(alive));
+}
+inline Vector3 get_offset_from_entity_in_world_coords(Entity entity, float x, float y, float z) {
+    return shv::invoke<Vector3>(0x1899F328B0E12848ull, entity, x, y, z);
+}
+
+// ---- CAM ----
+inline Vector3 get_gameplay_cam_coord() { return shv::invoke<Vector3>(0x14D6F5678D8F1B37ull); }
+inline Vector3 get_gameplay_cam_rot(int rotation_order) { return shv::invoke<Vector3>(0x837765A25378F0BBull, rotation_order); }
+inline float get_gameplay_cam_fov() { return shv::invoke<float>(0x65019750A0324133ull); }
+inline bool is_gameplay_cam_rendering() { return shv::invoke<int>(0x39B5D1B10383F0C8ull) != 0; }
+inline Vector3 get_final_rendered_cam_coord() { return shv::invoke<Vector3>(0xA200EB1EE790F448ull); }
+inline Vector3 get_final_rendered_cam_rot(int rotation_order) {
+    return shv::invoke<Vector3>(0x5B4E4C817FCC2DFBull, rotation_order);
+}
+inline float get_final_rendered_cam_fov() { return shv::invoke<float>(0x80EC114669DAEFF4ull); }
+
+// ---- PAD ----
+inline void disable_all_control_actions(int pad) { shv::invoke<void>(0x5F4B6931816E599Bull, pad); }
+inline void disable_control_action(int pad, int control, bool disable_related) {
+    shv::invoke<void>(0xFE99B66D079CF6BCull, pad, control, static_cast<int>(disable_related));
+}
+inline float get_disabled_control_normal(int pad, int control) {
+    return shv::invoke<float>(0x11E65974A982637Cull, pad, control);
+}
+inline bool is_disabled_control_just_pressed(int pad, int control) {
+    return shv::invoke<int>(0x91AEF906BCA88877ull, pad, control) != 0;
+}
+
+// ---- HUD ----
+inline bool is_pause_menu_active() { return shv::invoke<int>(0xB0034A223497FFCBull) != 0; }
+inline void begin_text_command_thefeed_post(const char* text_label) {
+    shv::invoke<void>(0x202709F4C58A0424ull, text_label);
+}
+inline void add_text_component_substring_player_name(const char* text) {
+    shv::invoke<void>(0x6C188BE134E074AAull, text);
+}
+inline int end_text_command_thefeed_post_ticker(bool blink, bool show_in_brief) {
+    return shv::invoke<int>(0x2ED7843F8F801023ull, static_cast<int>(blink), static_cast<int>(show_in_brief));
+}
+
+// ---- Controles (eControl) ----
+constexpr int kPadPlayer = 0;
+constexpr int kPadCamera = 1;
+constexpr int kPadFrontend = 2;
+
+constexpr int INPUT_LOOK_LR = 1;
+constexpr int INPUT_LOOK_UD = 2;
+constexpr int INPUT_WEAPON_WHEEL_NEXT = 14;
+constexpr int INPUT_WEAPON_WHEEL_PREV = 15;
+constexpr int INPUT_SELECT_NEXT_WEAPON = 16;
+constexpr int INPUT_SELECT_PREV_WEAPON = 17;
+constexpr int INPUT_CURSOR_SCROLL_UP = 241;
+constexpr int INPUT_CURSOR_SCROLL_DOWN = 242;
+constexpr int INPUT_PREV_WEAPON = 261;
+constexpr int INPUT_NEXT_WEAPON = 262;
+
+}  // namespace nat

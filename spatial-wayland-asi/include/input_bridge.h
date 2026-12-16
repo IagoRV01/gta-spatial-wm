@@ -1,0 +1,39 @@
+// input_bridge.h — teclado (callback de ScriptHookV, hilo de ventana) y ratón (hilo de
+// script) hacia la cola de eventos del compositor.
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+
+namespace input_bridge {
+
+// Teclas rápidas detectadas en el hilo de ventana, consumidas por el hilo de script.
+enum Hotkey : uint32_t {
+    kHotkeyF9 = 1u << 0,         // modo escritorio / modo juego
+    kHotkeyF10 = 1u << 1,        // invocar ventana activa (o abrir terminal)
+    kHotkeyF10Shift = 1u << 2,   // abrir terminal nueva
+    kHotkeyF10Ctrl = 1u << 3,    // cerrar ventana apuntada
+    kHotkeyF12 = 1u << 4,        // anclar / desanclar al vehículo o jugador
+};
+
+void on_keyboard(DWORD key, WORD repeats, BYTE scan_code, BOOL is_extended, BOOL is_with_alt,
+                 BOOL was_down_before, BOOL is_up_now);
+
+uint32_t take_hotkeys();
+bool f11_held();
+bool shift_held();
+
+// Slot que recibe el teclado (gtwl::kNoSlot = modo juego, nada se reenvía).
+void set_key_target(uint32_t slot);
+uint32_t key_target();
+
+// Emite un Ctrl izquierdo retenido si no llegó AltGr a tiempo (hilo de script).
+void flush_pending(uint64_t now_ms);
+
+// Estado de botones del ratón (VK_LBUTTON…) como máscara de bits: bit i = botón i.
+uint32_t poll_mouse_buttons();
+uint32_t mouse_button_code(int index);  // índice -> BTN_* de Linux
+constexpr int kMouseButtonCount = 5;
+
+}  // namespace input_bridge

@@ -1,0 +1,15 @@
+; Biblioteca de importación para ScriptHookV.dll generada con dlltool.
+; ScriptHookV exporta funciones C++ con decoración MSVC; g++ usa decoración Itanium, así
+; que se importan con alias C: símbolo local "shv_*" == nombre MSVC exportado por la DLL.
+LIBRARY "ScriptHookV.dll"
+EXPORTS
+shv_scriptRegister == "?scriptRegister@@YAXPEAUHINSTANCE__@@P6AXXZ@Z"
+shv_scriptUnregister == "?scriptUnregister@@YAXPEAUHINSTANCE__@@@Z"
+shv_keyboardHandlerRegister == "?keyboardHandlerRegister@@YAXP6AXKGEHHHH@Z@Z"
+shv_keyboardHandlerUnregister == "?keyboardHandlerUnregister@@YAXP6AXKGEHHHH@Z@Z"
+shv_scriptWait == "?scriptWait@@YAXK@Z"
+shv_nativeInit == "?nativeInit@@YAX_K@Z"
+shv_nativePush64 == "?nativePush64@@YAX_K@Z"
+shv_nativeCall == "?nativeCall@@YAPEA_KXZ"
+shv_presentCallbackRegister == "?presentCallbackRegister@@YAXP6AXPEAX@Z@Z"
+shv_presentCallbackUnregister == "?presentCallbackUnregister@@YAXP6AXPEAX@Z@Z"

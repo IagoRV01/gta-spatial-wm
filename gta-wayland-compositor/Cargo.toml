@@ -1,0 +1,28 @@
+[package]
+name = "gta-wayland-compositor"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Compositor Wayland headless que exporta ventanas a GTA V vía memoria compartida POSIX"
+license = "MIT"
+
+[[bin]]
+name = "gta-wayland-compositor"
+path = "src/main.rs"
+
+[dependencies]
+# Solo el frontend Wayland: no hay backend DRM/GBM/EGL porque el compositor es headless.
+smithay = { version = "=0.7.0", default-features = false, features = ["wayland_frontend"] }
+# Misma versión mayor que usa smithay 0.7.0 internamente (los tipos se comparten).
+calloop = "0.14"
+xkbcommon = "0.8"
+memmap2 = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false
+panic = "abort"

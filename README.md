@@ -1,0 +1,183 @@
+# GTA Spatial WM
+
+Aplicaciones Wayland nativas de Linux (terminales, editores, navegadores) renderizadas como
+planos 3D flotando en Los Santos, dentro de **GTA V Legacy (DX11)** bajo Steam/Proton + DXVK,
+en una **AMD BC-250**. Arquitectura y contrato binario: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+```
+gta-wayland-compositor (Rust, Linux) ──/dev/shm/gta_wayland_ipc──► SpatialWayland.asi (C++, GTA5.exe en Wine)
+```
+
+## 0. Requisitos
+
+| Pieza | Notas |
+|---|---|
+| GTA V **Legacy** (app 271590) | La edición **Enhanced (3240220) usa DX12**: el hook D3D11 no funciona en ella. En el juego: *Ajustes → Gráficos → Versión de DirectX → DirectX 11*. |
+| Proton | Proton Experimental o GE-Proton recientes (DXVK incluido). |
+| ScriptHookV | De dev-c.com (Alexander Blade). **Su versión debe coincidir con la build del juego**; tras cada actualización de GTA hay que actualizarlo. Solo modo historia. |
+| gamescope, Steam | Para la sesión dedicada. |
+| foot | Terminal por defecto de F10 (cámbiala con `GTA_WM_TERMINAL`). |
+| BC-250 | Mesa/RADV reciente con soporte gfx1013 y tu configuración habitual de la placa (gobernador de frecuencias, reparto de memoria). El IPC usa ~200 MB de `/dev/shm`. |
+
+Paquetes de compilación:
+
+```bash
+# Arch / CachyOS
+sudo pacman -S --needed rustup libxkbcommon mingw-w64-gcc git make gamescope foot
+rustup default stable
+
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libxkbcommon-dev g++-mingw-w64-x86-64 \
+                 binutils-mingw-w64-x86-64 git make gamescope foot
+curl https://sh.rustup.rs -sSf | sh
+
+# Fedora
+sudo dnf install gcc pkgconf libxkbcommon-devel mingw64-gcc-c++ git make gamescope foot rust cargo
+```
+
+## 1. Compilar e instalar el compositor
+
+```bash
+cd gta-spatial-wm/gta-wayland-compositor
+cargo build --release
+install -Dm755 target/release/gta-wayland-compositor ~/.local/bin/gta-wayland-compositor
+```
+
+Prueba rápida sin GTA:
+
+```bash
+GTA_WM_XKB_LAYOUT=es gta-wayland-compositor &
+WAYLAND_DISPLAY=wayland-gta foot &           # la ventana no se ve: vive en /dev/shm
+xxd -l 16 /dev/shm/gta_wayland_ipc            # debe empezar por "GTWL"
+```
+
+Opciones: `gta-wayland-compositor --help` (`--xkb-layout es`, `--terminal`, `--spawn CMD`,
+`--refresh 60`, `--size 1280x720`…).
+
+## 2. Compilar el plugin `SpatialWayland.asi`
+
+```bash
+cd gta-spatial-wm/spatial-wayland-asi
+make            # la 1.ª vez clona microsoft/DirectXMath (tag oct2024) en third_party/
+```
+
+Resultado: `build/SpatialWayland.asi`. **No hace falta el SDK de ScriptHookV**: el `.lib` del
+SDK es de MSVC y no enlaza con MinGW, así que `make` genera con `dlltool` una biblioteca de
+importación desde `sdk/ScriptHookV.def` con los nombres exactos que exporta `ScriptHookV.dll`.
+
+> El `<directxmath.h>` que trae mingw-w64 es un stub sin `XMMATRIX`; por eso el Makefile usa
+> el DirectXMath oficial.
+
+## 3. Dónde va cada archivo
+
+Todo va en la **carpeta del juego** (junto a `GTA5.exe`), **no** en
+`pfx/drive_c/windows/system32` del prefix. Rutas típicas:
+
+```
+Juego : ~/.local/share/Steam/steamapps/common/Grand Theft Auto V/
+Prefix: ~/.local/share/Steam/steamapps/compatdata/271590/pfx/      (solo informativo)
+```
+
+(Si GTA está en otra biblioteca de Steam, usa `<biblioteca>/steamapps/common/Grand Theft Auto V/`.)
+
+| Archivo | Origen | Destino |
+|---|---|---|
+| `ScriptHookV.dll` | zip de ScriptHookV (`bin/`) | carpeta del juego |
+| `dinput8.dll` | zip de ScriptHookV (`bin/`, es el cargador ASI) | carpeta del juego |
+| `SpatialWayland.asi` | `spatial-wayland-asi/build/` | carpeta del juego |
+| `SpatialWayland.ini` | `spatial-wayland-asi/` | carpeta del juego |
+
+```bash
+GTA="$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V"
+cp ~/Descargas/ScriptHookV_*/bin/ScriptHookV.dll ~/Descargas/ScriptHookV_*/bin/dinput8.dll "$GTA/"
+make -C spatial-wayland-asi install GTA_DIR="$GTA"
+```
+
+**Opciones de lanzamiento** de GTA V en Steam (Propiedades → General):
+
+```
+WINEDLLOVERRIDES="dinput8=n,b" %command% -nobattleye
+```
+
+`dinput8=n,b` hace que Wine cargue el `dinput8.dll` de ScriptHookV en lugar del suyo;
+`-nobattleye` es obligatorio para que ScriptHookV funcione (solo modo historia).
+
+## 4. Sesión de escritorio "GTA V Spatial WM"
+
+```bash
+sudo install -Dm755 scripts/start-gta-wm.sh /usr/local/bin/start-gta-wm.sh
+sudo install -Dm644 scripts/gta5-spatial.desktop /usr/share/wayland-sessions/gta5-spatial.desktop
+```
+
+Cierra sesión y elige **GTA V Spatial WM** en tu gestor de inicio (GDM/SDDM/greetd). La sesión:
+
+1. arranca `gta-wayland-compositor` con `setsid` (fuera del árbol de gamescope, así que
+   sobrevive a cierres y reinicios de GTA),
+2. lanza `gamescope -e -f -- steam -gamepadui -applaunch 271590 -nobattleye`,
+3. al salir de gamescope cierra el compositor (salvo `GTA_WM_KEEP_COMPOSITOR=1`).
+
+Otras formas de uso:
+
+```bash
+start-gta-wm.sh --nested            # gamescope en ventana dentro de tu escritorio (Steam cerrado)
+start-gta-wm.sh --compositor-only   # solo el compositor; lanzas GTA desde tu Steam normal
+```
+
+Compositor permanente con systemd (opcional):
+
+```bash
+install -Dm644 scripts/gta-wayland-compositor.service ~/.config/systemd/user/gta-wayland-compositor.service
+systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-compositor
+```
+
+## 5. Controles
+
+| Tecla | Acción |
+|---|---|
+| Mirar una ventana | Raycast continuo desde la cámara: borde cian + cursor en el punto apuntado |
+| **F9** | Modo escritorio ⇄ modo juego (solo si miras una ventana). En modo escritorio el personaje, la cámara y el menú de pausa quedan bloqueados; ratón y teclado van a las ventanas. El cursor se mueve con el ratón y salta entre ventanas. |
+| **F10** | Trae la ventana activa a 2,5 m frente al jugador, mirando a la cámara. Si no hay ninguna, abre una terminal |
+| **Shift+F10** | Abre una terminal nueva |
+| **Ctrl+F10** | Cierra la ventana apuntada |
+| **F11 + rueda** | Escala el tamaño físico (metros) de la ventana apuntada |
+| **Shift+F11 + rueda** | Cambia la resolución en píxeles de la ventana apuntada |
+| **F12** | Ancla / desancla la ventana apuntada al vehículo en el que vas (o a tu personaje si vas a pie) |
+
+En modo escritorio el borde naranja indica qué ventana recibe el teclado (clic para cambiar).
+Las ventanas nuevas aparecen solas frente al jugador. La posición de cada ventana se guarda en
+la memoria compartida: si reinicias GTA, vuelven a su sitio (las ancladas reaparecen frente a ti).
+
+## 6. Registros y diagnóstico
+
+| Archivo | Contenido |
+|---|---|
+| `~/.local/state/gta-spatial-wm/compositor.log` | compositor (usa `RUST_LOG=debug` para más detalle) |
+| `~/.local/state/gta-spatial-wm/session.log` | script de sesión y gamescope |
+| `<carpeta del juego>/SpatialWayland.log` | plugin: mapeo IPC, D3DCompile, swapchain, avisos |
+| `<carpeta del juego>/ScriptHookV.log` | carga de ScriptHookV y de los `.asi` |
+
+Problemas frecuentes:
+
+- **`SpatialWayland.log` no aparece** → ScriptHookV no carga: revisa `WINEDLLOVERRIDES`,
+  `-nobattleye` y que la versión de ScriptHookV coincida con la del juego (`ScriptHookV.log`).
+- **"El swapchain no pertenece a un dispositivo D3D11"** → estás en DX12 o en la edición Enhanced.
+- **"No se encuentra Z:\dev\shm\gta_wayland_ipc"** → el compositor no está en marcha. (Proton
+  corre dentro del contenedor pressure-vessel, que comparte `/dev` con el sistema.)
+- **Las ventanas tiemblan o "nadan" al girar la cámara** → cambia `CameraLatencyFrames` (0/1/2)
+  en `SpatialWayland.ini`. El hilo de script y el de render de RAGE van desfasados.
+- **El cursor va muy rápido o muy lento** → `MouseSensitivity` en el `.ini`.
+- **F12 hace capturas de pantalla** → es el atajo de Steam; cámbialo en Steam → Ajustes → En la partida.
+- **`@`, `#`, `€` (AltGr) no salen** → arranca el compositor con `GTA_WM_XKB_LAYOUT=es`.
+- **Chromium/Electron no muestran nada** → solo hay `wl_shm` (sin dmabuf); usa
+  `--ozone-platform=wayland --disable-gpu`. Firefox, GTK, Qt y terminales funcionan sin más.
+
+## 7. Límites conocidos
+
+- Las ventanas se dibujan **por encima del mundo**: desde el callback de Present no hay acceso
+  al buffer de profundidad del juego, así que los edificios no las tapan (entre ellas sí se
+  ordenan con profundidad propia).
+- Composición por CPU y solo `wl_shm`; máximo 8 ventanas de hasta 1920×1080.
+- Los menús desplegables se cierran al pulsar fuera; la navegación por teclado dentro de menús
+  con *grab* depende de la aplicación.
+- El cursor del modo escritorio se mueve con los deltas de `INPUT_LOOK_LR/UD` del juego (por eso
+  lo afecta la sensibilidad del ratón de GTA).

@@ -1,0 +1,20 @@
+# Unidad de usuario opcional: mantiene el compositor vivo de forma permanente
+# (independiente de GTA, de gamescope y de la sesión gráfica).
+#   install -Dm644 gta-wayland-compositor.service ~/.config/systemd/user/gta-wayland-compositor.service
+#   systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-compositor
+# start-gta-wm.sh detecta que ya está en marcha y lo reutiliza.
+[Unit]
+Description=Compositor Wayland espacial para GTA V (wayland-gta)
+Documentation=file://%h/gta-spatial-wm/README.md
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/gta-wayland-compositor --refresh 60
+Environment=GTA_WM_XKB_LAYOUT=es
+Environment=GTA_WM_TERMINAL=foot
+Environment=RUST_LOG=info
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
