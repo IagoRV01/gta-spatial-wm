@@ -1,6 +1,6 @@
 # SpatialWayland.asi — compilación cruzada Linux -> Windows x64 con MinGW-w64.
 #
-#   make            compila build/SpatialWayland.asi
+#   make            compila ../../target/SpatialWayland.asi (objetos en ../../debug/asi-build)
 #   make deps       descarga DirectXMath (se hace solo la primera vez que compilas)
 #   make install GTA_DIR="/ruta/a/Grand Theft Auto V"
 #   make clean
@@ -13,12 +13,16 @@ CXX      := $(CROSS)g++
 DLLTOOL  := $(CROSS)dlltool
 STRIP    := $(CROSS)strip
 
-BUILD    := build
-TARGET   := $(BUILD)/SpatialWayland.asi
+# Estructura del proyecto: objetos temporales en debug/, producto final en target/,
+# dependencias externas clonadas en tools/ (todo ignorado por git).
+ROOT     := ../..
+BUILD    ?= $(ROOT)/debug/asi-build
+OUT      ?= $(ROOT)/target
+TARGET   := $(OUT)/SpatialWayland.asi
 SHV_LIB  := $(BUILD)/libScriptHookV.a
 
 DXMATH_TAG := oct2024
-DXMATH_DIR := third_party/DirectXMath
+DXMATH_DIR ?= $(ROOT)/tools/DirectXMath
 
 SRCS := src/dllmain.cpp src/config.cpp src/ipc_client.cpp src/rage_math.cpp src/scene.cpp \
         src/renderer.cpp src/input_bridge.cpp src/spatial_manager.cpp
@@ -45,6 +49,9 @@ all: $(TARGET)
 $(BUILD):
 	mkdir -p $(BUILD)
 
+$(OUT):
+	mkdir -p $(OUT)
+
 $(SHV_LIB): sdk/ScriptHookV.def | $(BUILD)
 	$(DLLTOOL) -d $< -l $@
 
@@ -54,7 +61,7 @@ $(DXMATH_HDR):
 $(BUILD)/%.o: src/%.cpp | $(BUILD) $(DXMATH_HDR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(TARGET): $(OBJS) $(SHV_LIB)
+$(TARGET): $(OBJS) $(SHV_LIB) | $(OUT)
 	$(CXX) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 	$(STRIP) --strip-unneeded $@
 	@echo "OK -> $@"
@@ -73,6 +80,6 @@ install: $(TARGET)
 	@echo "Instalado en $(GTA_DIR)"
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) $(TARGET)
 
 -include $(DEPS)

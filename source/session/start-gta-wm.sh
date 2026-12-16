@@ -87,10 +87,21 @@ start_compositor() {
         return
     fi
     log "Arrancando $COMPOSITOR (registro: $COMPOSITOR_LOG)"
-    # setsid: el compositor no es hijo de gamescope/Steam, así que sobrevive a cierres y
-    # reinicios de GTA V conservando todas las aplicaciones abiertas.
-    GTA_WM_TERMINAL="$GTA_WM_TERMINAL" GTA_WM_XKB_LAYOUT="$GTA_WM_XKB_LAYOUT" \
-        setsid -f "$COMPOSITOR" --refresh "$GTA_WM_REFRESH" >>"$COMPOSITOR_LOG" 2>&1 </dev/null
+    # El compositor no debe ser hijo de gamescope/Steam ni de esta terminal: así sobrevive a
+    # cierres y reinicios de GTA V conservando todas las aplicaciones abiertas. Con systemd
+    # se lanza como unidad de usuario transitoria (--collect: no deja nada al terminar);
+    # setsid solo no basta, porque logind mata el scope de la sesión (p. ej. SSH) al salir.
+    if command -v systemd-run >/dev/null && systemctl --user show-environment >/dev/null 2>&1; then
+        systemd-run --user --collect --quiet --unit="gta-wayland-compositor-$$" \
+            --setenv=XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+            --setenv=GTA_WM_TERMINAL="$GTA_WM_TERMINAL" --setenv=GTA_WM_XKB_LAYOUT="$GTA_WM_XKB_LAYOUT" \
+            --setenv=RUST_LOG="${RUST_LOG:-info}" \
+            -p StandardOutput="append:$COMPOSITOR_LOG" -p StandardError="append:$COMPOSITOR_LOG" \
+            "$COMPOSITOR" --refresh "$GTA_WM_REFRESH"
+    else
+        GTA_WM_TERMINAL="$GTA_WM_TERMINAL" GTA_WM_XKB_LAYOUT="$GTA_WM_XKB_LAYOUT" \
+            setsid -f "$COMPOSITOR" --refresh "$GTA_WM_REFRESH" >>"$COMPOSITOR_LOG" 2>&1 </dev/null
+    fi
     for _ in $(seq 1 100); do
         if [[ -S "$XDG_RUNTIME_DIR/wayland-gta" && -f /dev/shm/gta_wayland_ipc ]]; then
             STARTED_COMPOSITOR=1

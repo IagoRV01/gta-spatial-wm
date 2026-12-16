@@ -1,0 +1,3 @@
+# Artefactos de compilación fuera del código fuente (estructura del proyecto: debug/).
+[build]
+target-dir = "../../debug/cargo-target"

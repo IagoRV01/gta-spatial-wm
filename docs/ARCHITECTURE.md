@@ -6,45 +6,38 @@ Gestor de ventanas espacial: aplicaciones Wayland nativas de Linux renderizadas 
 ## Estructura de archivos
 
 ```
-gta-spatial-wm/
-├── ARCHITECTURE.md                     ← este documento
-├── README.md                           ← guía de compilación e instalación
-├── gta-wayland-compositor/             ← proceso 1: Rust, nativo Linux
-│   ├── Cargo.toml
-│   └── src/
-│       ├── main.rs                     ← CLI, bucle calloop, socket wayland-gta, tick 2 ms
-│       ├── ipc.rs                      ← layout de /dev/shm/gta_wayland_ipc + triple buffer + cola SPSC
-│       ├── wayland.rs                  ← estado smithay, handlers xdg/shm/seat/data-device/output, composición CPU
-│       └── input.rs                    ← eventos GTA → wl_pointer/wl_keyboard, scancode/VK → evdev → xkb
-├── spatial-wayland-asi/                ← proceso 2: plugin C++20 dentro de GTA5.exe (Wine)
-│   ├── Makefile                        ← x86_64-w64-mingw32-g++ + dlltool
-│   ├── SpatialWayland.ini              ← configuración (latencia de cámara, sensibilidad…)
-│   ├── sdk/ScriptHookV.def             ← importación de ScriptHookV.dll con nombres MSVC (sin SDK)
-│   ├── include/
-│   │   ├── gta_wayland_ipc.h           ← ESPEJO byte a byte de ipc.rs (static_asserts)
-│   │   ├── shv.h                       ← exports de ScriptHookV + invocador de nativos + Vector3
-│   │   ├── natives_min.h               ← nativos usados (CAM, PAD, ENTITY, PED, HUD) con sus hashes
-│   │   ├── config.h                    ← .ini y registro
-│   │   ├── ipc_client.h                ← mapeo de Z:\dev\shm\gta_wayland_ipc
-│   │   ├── rage_math.h                 ← cámara RAGE (Z arriba, dextrógiro) → View/Projection D3D
-│   │   ├── scene.h                     ← instantáneas script → render
-│   │   ├── renderer.h                  ← D3D11 en el callback de Present
-│   │   ├── input_bridge.h              ← teclado (ScriptHookV) y ratón → cola de eventos
-│   │   └── spatial_manager.h           ← raycast, F9/F10/F11/F12, anclaje, persistencia
-│   └── src/
-│       ├── dllmain.cpp                 ← registro de script, teclado y Present en ScriptHookV
-│       ├── config.cpp
-│       ├── ipc_client.cpp              ← CreateFileA + MapViewOfFile, sesión, reparación del triple buffer
-│       ├── rage_math.cpp
-│       ├── scene.cpp
-│       ├── renderer.cpp                ← guardado/restauración del pipeline, quads, cursor
-│       ├── shaders.hlsl.inc            ← HLSL embebido para D3DCompile (vs_4_0/ps_4_0)
-│       ├── input_bridge.cpp            ← incluye filtro AltGr (Ctrl sintético) para teclado español
-│       └── spatial_manager.cpp
-└── scripts/
-    ├── start-gta-wm.sh                 ← compositor (setsid) + gamescope + Steam + GTA V
-    ├── gta5-spatial.desktop            ← /usr/share/wayland-sessions/
-    └── gta-wayland-compositor.service  ← unidad systemd de usuario opcional
+gta-spatial-wm/                         (estructura fija: ver docs/AGENTS.md)
+├── README.md, LICENSE
+├── docs/
+│   ├── ARCHITECTURE.md                 ← este documento
+│   └── AGENTS.md                       ← guía para agentes: estructura, pruebas en la BC-250, trampas
+├── source/                             ← TODO el código del producto
+│   ├── gta-wayland-compositor/         ← proceso 1: Rust, nativo Linux
+│   │   ├── Cargo.toml, .cargo/config.toml (target-dir = debug/cargo-target)
+│   │   └── src/{main,ipc,wayland,input}.rs
+│   ├── spatial-wayland-asi/            ← proceso 2: plugin C++20 dentro de GTA5.exe (Wine)
+│   │   ├── Makefile                    ← MinGW + dlltool; objetos en debug/, .asi en target/
+│   │   ├── SpatialWayland.ini
+│   │   ├── sdk/ScriptHookV.def         ← importación de ScriptHookV.dll con nombres MSVC (sin SDK)
+│   │   ├── include/  gta_wayland_ipc.h (ESPEJO de ipc.rs), shv.h, natives_min.h, config.h,
+│   │   │             ipc_client.h, rage_math.h, scene.h, renderer.h, input_bridge.h,
+│   │   │             spatial_manager.h
+│   │   └── src/      dllmain, config, ipc_client, rage_math, scene, renderer (+shaders.hlsl.inc),
+│   │                 input_bridge (filtro AltGr), spatial_manager
+│   └── session/                        ← integración con el sistema
+│       ├── start-gta-wm.sh             ← compositor (systemd-run) + gamescope + Steam + GTA V
+│       ├── gta5-spatial.desktop        ← /usr/share/wayland-sessions/
+│       └── gta-wayland-compositor.service
+├── scripts/                            ← herramientas de desarrollo (no van al producto)
+│   ├── bc250.py                        ← SSH/SFTP a la BC-250 (paramiko en tools/)
+│   ├── bc250_compositor.sh             ← arranca/para el compositor de pruebas en la BC-250
+│   ├── shm_probe.py                    ← simulador del lado GTA: frames PNG + eventos
+│   └── user/                           ← scripts para el usuario
+├── tools/   (ignorado) DirectXMath, pylibs, toolchains portables, credenciales *.secret
+├── target/  (ignorado) productos: SpatialWayland.asi, gta-wayland-compositor
+├── debug/   (ignorado) objetos, cargo-target, logs temporales
+├── frames/  (ignorado) capturas de las pruebas (evaluación visual)
+└── assets/  (ignorado)
 ```
 
 ## Flujo de datos

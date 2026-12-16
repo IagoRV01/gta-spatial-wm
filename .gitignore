@@ -1,3 +1,12 @@
-gta-wayland-compositor/target/
-spatial-wayland-asi/build/
-spatial-wayland-asi/third_party/
+# Estructura del proyecto (ver docs/AGENTS.md): solo source/, docs/ y scripts/ van al repo.
+/tools/
+/target/
+/debug/
+/frames/
+/assets/
+# Por si alguien compila con rutas por defecto de cargo/make dentro de source/
+source/**/target/
+source/**/build/
+# Secretos locales (credenciales de la BC-250, etc.)
+*.secret
+*.env

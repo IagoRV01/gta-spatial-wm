@@ -2,7 +2,8 @@
 
 Aplicaciones Wayland nativas de Linux (terminales, editores, navegadores) renderizadas como
 planos 3D flotando en Los Santos, dentro de **GTA V Legacy (DX11)** bajo Steam/Proton + DXVK,
-en una **AMD BC-250**. Arquitectura y contrato binario: [ARCHITECTURE.md](ARCHITECTURE.md).
+en una **AMD BC-250**. Arquitectura y contrato binario: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Guía para agentes/desarrolladores (estructura, pruebas en la BC-250): [docs/AGENTS.md](docs/AGENTS.md).
 
 ```
 gta-wayland-compositor (Rust, Linux) ──/dev/shm/gta_wayland_ipc──► SpatialWayland.asi (C++, GTA5.exe en Wine)
@@ -38,9 +39,9 @@ sudo dnf install gcc pkgconf libxkbcommon-devel mingw64-gcc-c++ git make gamesco
 ## 1. Compilar e instalar el compositor
 
 ```bash
-cd gta-spatial-wm/gta-wayland-compositor
-cargo build --release
-install -Dm755 target/release/gta-wayland-compositor ~/.local/bin/gta-wayland-compositor
+cd gta-spatial-wm/source/gta-wayland-compositor
+cargo build --release          # binario en ../../debug/cargo-target/release/
+install -Dm755 ../../debug/cargo-target/release/gta-wayland-compositor ~/.local/bin/gta-wayland-compositor
 ```
 
 Prueba rápida sin GTA:
@@ -57,11 +58,11 @@ Opciones: `gta-wayland-compositor --help` (`--xkb-layout es`, `--terminal`, `--s
 ## 2. Compilar el plugin `SpatialWayland.asi`
 
 ```bash
-cd gta-spatial-wm/spatial-wayland-asi
-make            # la 1.ª vez clona microsoft/DirectXMath (tag oct2024) en third_party/
+cd gta-spatial-wm/source/spatial-wayland-asi
+make            # la 1.ª vez clona microsoft/DirectXMath (tag oct2024) en ../../tools/
 ```
 
-Resultado: `build/SpatialWayland.asi`. **No hace falta el SDK de ScriptHookV**: el `.lib` del
+Resultado: `target/SpatialWayland.asi` (en la raíz del proyecto). **No hace falta el SDK de ScriptHookV**: el `.lib` del
 SDK es de MSVC y no enlaza con MinGW, así que `make` genera con `dlltool` una biblioteca de
 importación desde `sdk/ScriptHookV.def` con los nombres exactos que exporta `ScriptHookV.dll`.
 
@@ -84,13 +85,13 @@ Prefix: ~/.local/share/Steam/steamapps/compatdata/271590/pfx/      (solo informa
 |---|---|---|
 | `ScriptHookV.dll` | zip de ScriptHookV (`bin/`) | carpeta del juego |
 | `dinput8.dll` | zip de ScriptHookV (`bin/`, es el cargador ASI) | carpeta del juego |
-| `SpatialWayland.asi` | `spatial-wayland-asi/build/` | carpeta del juego |
-| `SpatialWayland.ini` | `spatial-wayland-asi/` | carpeta del juego |
+| `SpatialWayland.asi` | `target/` | carpeta del juego |
+| `SpatialWayland.ini` | `source/spatial-wayland-asi/` | carpeta del juego |
 
 ```bash
 GTA="$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V"
 cp ~/Descargas/ScriptHookV_*/bin/ScriptHookV.dll ~/Descargas/ScriptHookV_*/bin/dinput8.dll "$GTA/"
-make -C spatial-wayland-asi install GTA_DIR="$GTA"
+make -C source/spatial-wayland-asi install GTA_DIR="$GTA"
 ```
 
 **Opciones de lanzamiento** de GTA V en Steam (Propiedades → General):
@@ -105,14 +106,14 @@ WINEDLLOVERRIDES="dinput8=n,b" %command% -nobattleye
 ## 4. Sesión de escritorio "GTA V Spatial WM"
 
 ```bash
-sudo install -Dm755 scripts/start-gta-wm.sh /usr/local/bin/start-gta-wm.sh
-sudo install -Dm644 scripts/gta5-spatial.desktop /usr/share/wayland-sessions/gta5-spatial.desktop
+sudo install -Dm755 source/session/start-gta-wm.sh /usr/local/bin/start-gta-wm.sh
+sudo install -Dm644 source/session/gta5-spatial.desktop /usr/share/wayland-sessions/gta5-spatial.desktop
 ```
 
 Cierra sesión y elige **GTA V Spatial WM** en tu gestor de inicio (GDM/SDDM/greetd). La sesión:
 
-1. arranca `gta-wayland-compositor` con `setsid` (fuera del árbol de gamescope, así que
-   sobrevive a cierres y reinicios de GTA),
+1. arranca `gta-wayland-compositor` como unidad transitoria de `systemd-run --user` (fuera
+   del árbol de gamescope y de la sesión, así que sobrevive a cierres y reinicios de GTA),
 2. lanza `gamescope -e -f -- steam -gamepadui -applaunch 271590 -nobattleye`,
 3. al salir de gamescope cierra el compositor (salvo `GTA_WM_KEEP_COMPOSITOR=1`).
 
@@ -126,7 +127,7 @@ start-gta-wm.sh --compositor-only   # solo el compositor; lanzas GTA desde tu St
 Compositor permanente con systemd (opcional):
 
 ```bash
-install -Dm644 scripts/gta-wayland-compositor.service ~/.config/systemd/user/gta-wayland-compositor.service
+install -Dm644 source/session/gta-wayland-compositor.service ~/.config/systemd/user/gta-wayland-compositor.service
 systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-compositor
 ```
 

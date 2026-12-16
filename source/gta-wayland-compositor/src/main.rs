@@ -10,6 +10,7 @@ mod ipc;
 mod wayland;
 
 use std::error::Error;
+use std::io::IsTerminal;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -117,6 +118,9 @@ fn print_help() {
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        // Sin códigos de color cuando la salida va a un archivo de log.
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_writer(std::io::stderr)
         .init();
 
     if let Err(err) = run() {
