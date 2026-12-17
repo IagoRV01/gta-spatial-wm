@@ -106,6 +106,7 @@ public:
     const TrayInfo* tray = nullptr;
     bool play_mode = false;  // botón "Jugar" activo
     int notifications = 0;   // avisos recibidos (insignia de la campana)
+    std::wstring desktop_key = L"Insert";  // tecla del modo escritorio (se muestra al jugar)
 
     static constexpr int kCols = 6;
     const std::vector<PanelTask>& tasks() const { return tasks_; }

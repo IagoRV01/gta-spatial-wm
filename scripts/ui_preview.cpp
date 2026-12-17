@@ -50,6 +50,10 @@ int main(int argc, char** argv) {
         }
         bar.panel = &panel;
         bar.section = argc > 8 ? std::atoi(argv[8]) : 0;
+        bar.play_mode = argc > 9 && std::string(argv[9]) == "play";
+        static ui::TrayInfo tray;
+        tray.valid = true; tray.volume = 58; tray.net = 1; tray.bt_present = true; tray.bt_on = true; tray.layout = L"es";
+        bar.tray = &tray;
     }
     bar.windows.push_back({0, L"nota-gta.txt — KWrite", find(L"KWrite"), false, false});
     bar.windows.push_back({1, L"Downloads — Dolphin", find(L"Dolphin"), true, false});

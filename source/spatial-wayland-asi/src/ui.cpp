@@ -555,6 +555,7 @@ uint64_t Taskbar::state_hash() const {
     hash_val(h, plasma);
     hash_val(h, play_mode);
     hash_val(h, notifications);
+    for (wchar_t ch : desktop_key) hash_val(h, ch);
     if (tray) {
         hash_val(h, tray->volume);
         hash_val(h, tray->muted);
@@ -950,8 +951,10 @@ void Taskbar::layout_plasma() {
     } else {
         pager_[0] = pager_[1] = Rect{};
     }
-    play_ = {x, panel_.y + 4, 42, 42};  // botón Jugar
-    x += 46 + 8;
+    // Botón Jugar; mientras juegas lleva al lado la tecla que devuelve el cursor a la barra.
+    const int key_w = play_mode ? Canvas::measure(desktop_key, kFontSmall) + 16 + 8 : 0;
+    play_ = {x, panel_.y + 4, 42 + key_w, 42};
+    x += play_.w + 4 + 8;
     task_rects_.clear();
     for (size_t i = 0; i < tasks_.size(); ++i) {
         task_rects_.push_back({x, panel_.y + 3, 46, 44});
@@ -1040,7 +1043,15 @@ void Taskbar::draw_plasma_panel() {
         const Rect p = L(play_);
         if (play_mode) c.fill(float(p.x), float(p.y), float(p.w), float(p.h), 0x330C8EFFu, 8.0f);
         else if (hover.kind == HitKind::Play) c.fill(float(p.x), float(p.y), float(p.w), float(p.h), 0x1FFFFFFFu, 8.0f);
-        icon_gamepad(c, p.x + p.w * 0.5f, p.y + p.h * 0.5f, play_mode);
+        icon_gamepad(c, p.x + 21.0f, p.y + p.h * 0.5f, play_mode);
+        if (play_mode) {
+            // Tecla con borde, como un keycap: "pulsa Insert para usar la barra".
+            const int kw = p.w - 42 - 8;
+            const float kx = float(p.x + 42), ky = float(p.y + 10), kh = float(p.h - 20);
+            c.fill(kx, ky, float(kw), kh, 0xCCFFFFFFu, 5.0f);
+            c.fill(kx + 1.0f, ky + 1.0f, float(kw) - 2.0f, kh - 3.0f, 0xFF2A2E32u, 4.0f);
+            c.text(int(kx), int(ky), kw, int(kh) - 1, desktop_key, kWhite, kFontSmall, DT_CENTER | DT_VCENTER);
+        }
         c.fill(float(p.x + p.w + 3), float(p.y + 10), 1.0f, float(p.h - 20), 0x33FFFFFFu);
     }
     for (size_t i = 0; i < tasks_.size() && i < task_rects_.size(); ++i) {
@@ -1108,7 +1119,8 @@ void Taskbar::draw_plasma_tooltip() {
         text = L"Mostrar escritorio";
         anchor = show_;
     } else if (hover.kind == HitKind::Play) {
-        text = L"Jugar: mueve al personaje (Insert vuelve al escritorio)";
+        text = play_mode ? L"Jugando: pulsa " + desktop_key + L" para usar la barra y las ventanas"
+                         : L"Jugar: mueve al personaje (" + desktop_key + L" vuelve al escritorio)";
         anchor = play_;
     } else if (hover.kind == HitKind::Tray && hover.index >= 0 && hover.index < kTrayItemCount) {
         anchor = tray_rects_[hover.index];

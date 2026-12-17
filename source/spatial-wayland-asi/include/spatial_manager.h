@@ -236,5 +236,6 @@ private:
     uint64_t last_tray_ms_ = 0;
     std::string last_notice_;
     int notices_ = 0;
+    bool desktop_key_set_ = false;
     float rs_extra_ = 1.0f;  // escala física extra más allá del máximo de píxeles
 };

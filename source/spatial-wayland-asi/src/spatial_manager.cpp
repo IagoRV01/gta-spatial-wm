@@ -1284,6 +1284,13 @@ void SpatialManager::update_taskbar() {
     ui_bar_.play_mode = !desktop_;
     ui_bar_.tray = &tray_info_;
     ui_bar_.notifications = notices_;
+    if (desktop_key_set_ == false) {
+        // Nombre legible de la tecla configurada (INSERT → Insert).
+        std::string k = config().key_desktop_name;
+        for (size_t i = 1; i < k.size(); ++i) k[i] = char(std::tolower(static_cast<unsigned char>(k[i])));
+        ui_bar_.desktop_key = ui::widen(k.c_str());
+        desktop_key_set_ = true;
+    }
     ui_bar_.plasma = cfg.taskbar_plasma;
     ui_bar_.panel = &panel_info_;
     if (!desktop_) ui_bar_.hover = ui::Hit{};  // sin cursor no hay nada bajo el ratón
