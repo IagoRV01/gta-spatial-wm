@@ -111,6 +111,16 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
 
 ### Trampas de GTA ya encontradas
 
+- **Steam desconectado = GTA en offline.** Si al lanzar Steam pide echar otra sesión de la cuenta
+  (`KickingOtherSession` en `~/.local/share/Steam/logs/console_log.txt`, p. ej. el usuario jugando
+  en otro PC), la BC-250 puede quedar con `LogOff()` y `"WantsOfflineMode" "1"` en
+  `config/loginusers.vdf`. Entonces el launcher de Rockstar da el error **code 133** ("unable to auto
+  sign in to offline profile") y el juego arranca en modo offline. Pasó el 2026-12-16 a las 23:42.
+  Antes de lanzar: comprobar `Logged On` al final de `logs/connection_log.txt`. Para arreglarlo:
+  cerrar Steam (`steam.sh -steamdeck -shutdown` con el entorno de la sesión), volver a poner
+  `WantsOfflineMode` a 0 y arrancarlo como el sistema (`systemd-run --user --collect ...
+  /usr/bin/steam -steamdeck -silent`). Nunca lanzar Steam sin `-steamdeck` ni sin el entorno gráfico.
+
 - Con el montaje completo de mods del usuario, en esta máquina la historia se quedaba colgada en
   "Entering Story Mode" (también sin nuestro plugin). Para probar, usar la instancia `spatialwayland`.
 - La partida guardada de la instancia vanilla tiene estrellas de búsqueda: Michael muere a menudo
