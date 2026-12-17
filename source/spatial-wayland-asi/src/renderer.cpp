@@ -2,6 +2,8 @@
 
 #include <d3dcompiler.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -9,6 +11,7 @@
 #include "ipc_client.h"
 #include "rage_math.h"
 #include "shaders.hlsl.inc"
+#include "wallpaper.h"
 
 using namespace DirectX;
 using namespace gtwl;
@@ -34,6 +37,7 @@ struct alignas(16) PanelConstants {
     float params[4];
     float tex_size[4];
     float border[4];
+    float misc[4];
 };
 static_assert(sizeof(PanelConstants) % 16 == 0, "cbuffer debe ser múltiplo de 16 bytes");
 
@@ -347,6 +351,7 @@ void Renderer::release_slot(GpuSlot& s) {
 }
 
 void Renderer::release_all() {
+    wallpaper::release_gpu();
     for (auto& s : slots_) {
         release_slot(s);
         s.has_frame = false;
@@ -605,6 +610,153 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
     }
 }
 
+void Renderer::draw_desktop(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv, uint32_t width, uint32_t height,
+                            bool srgb) {
+    const float W = float(width), H = float(height);
+    ID3D11DeviceContext* c = context_;
+    D3D11_VIEWPORT vp = {};
+    vp.Width = W;
+    vp.Height = H;
+    vp.MaxDepth = 1.0f;
+    c->OMSetRenderTargets(1, &rtv, nullptr);
+    c->RSSetViewports(1, &vp);
+    c->RSSetState(raster_);
+    const float blend_factor[4] = {0, 0, 0, 0};
+    c->OMSetBlendState(blend_, blend_factor, 0xFFFFFFFFu);
+    c->OMSetDepthStencilState(depth_off_, 0);
+    c->IASetInputLayout(layout_);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    const UINT stride = sizeof(Vertex), offset = 0;
+    c->IASetVertexBuffers(0, 1, &vertex_buffer_, &stride, &offset);
+    c->IASetIndexBuffer(nullptr, DXGI_FORMAT_UNKNOWN, 0);
+    c->VSSetShader(vs_, nullptr, 0);
+    c->PSSetShader(ps_, nullptr, 0);
+    c->GSSetShader(nullptr, nullptr, 0);
+    c->HSSetShader(nullptr, nullptr, 0);
+    c->DSSetShader(nullptr, nullptr, 0);
+    c->VSSetConstantBuffers(0, 1, &constant_buffer_);
+    c->PSSetConstantBuffers(0, 1, &constant_buffer_);
+    c->PSSetSamplers(0, 1, &sampler_);
+
+    // Quad unidad -> rectángulo en píxeles (x, y = esquina superior izquierda).
+    auto rect_matrix = [&](float x, float y, float w, float h) {
+        const float sx = w / W * 2.0f, sy = h / H * 2.0f;
+        const float cx = (x + w * 0.5f) / W * 2.0f - 1.0f;
+        const float cy = 1.0f - (y + h * 0.5f) / H * 2.0f;
+        return XMMATRIX(sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 0, 0, cx, cy, 0, 1);
+    };
+    auto draw = [&](const PanelConstants& pc, ID3D11ShaderResourceView* srv) {
+        D3D11_MAPPED_SUBRESOURCE m = {};
+        if (SUCCEEDED(c->Map(constant_buffer_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            std::memcpy(m.pData, &pc, sizeof(pc));
+            c->Unmap(constant_buffer_, 0);
+        }
+        c->PSSetShaderResources(0, 1, &srv);
+        c->Draw(4, 0);
+    };
+    auto solid = [&](float x, float y, float w, float h, float r, float g, float b, float a, float radius) {
+        PanelConstants pc = {};
+        XMStoreFloat4x4(&pc.wvp, rect_matrix(x, y, w, h));
+        pc.params[2] = 4.0f;
+        pc.tex_size[0] = w;
+        pc.tex_size[1] = h;
+        pc.border[0] = r; pc.border[1] = g; pc.border[2] = b; pc.border[3] = a;
+        pc.misc[1] = radius;
+        draw(pc, nullptr);
+    };
+    auto window_quad = [&](const GpuSlot& g, float x, float y, float w, float h, float opacity) {
+        PanelConstants pc = {};
+        XMStoreFloat4x4(&pc.wvp, rect_matrix(x, y, w, h));
+        pc.params[0] = opacity;
+        pc.params[3] = g.opaque ? 1.0f : 0.0f;
+        pc.tex_size[0] = float(g.width);
+        pc.tex_size[1] = float(g.height);
+        pc.tex_size[2] = 1.0f / float(g.width);
+        pc.tex_size[3] = 1.0f / float(g.height);
+        draw(pc, g.srv);
+    };
+    auto usable = [&](uint32_t slot, uint32_t generation) -> const GpuSlot* {
+        if (slot >= kMaxSlots) return nullptr;
+        const GpuSlot& g = slots_[slot];
+        return (g.has_frame && g.srv && g.generation == generation) ? &g : nullptr;
+    };
+
+    // 1. Fondo opaco: tapa el juego, su HUD y lo que dibujen otros mods.
+    {
+        ID3D11ShaderResourceView* wp = wallpaper::get(device_, width, height, srgb);
+        PanelConstants pc = {};
+        XMStoreFloat4x4(&pc.wvp, rect_matrix(0, 0, W, H));
+        pc.params[2] = 2.0f;
+        pc.params[3] = wp ? 1.0f : 0.0f;
+        draw(pc, wp);
+    }
+
+    // 2. Ventanas, de atrás hacia delante, con sombra.
+    constexpr float kShadow = 22.0f;
+    for (uint32_t k = 0; k < snap.desk_count; ++k) {
+        const DeskWindow& d = snap.desk[k];
+        const GpuSlot* g = usable(d.slot, d.generation);
+        if (!g) continue;
+        PanelConstants sh = {};
+        XMStoreFloat4x4(&sh.wvp, rect_matrix(d.x - kShadow, d.y - kShadow + 6.0f, d.w + 2 * kShadow, d.h + 2 * kShadow));
+        sh.params[2] = 3.0f;
+        sh.tex_size[0] = d.w + 2 * kShadow;
+        sh.tex_size[1] = d.h + 2 * kShadow;
+        sh.misc[0] = kShadow;
+        sh.misc[1] = 6.0f;
+        draw(sh, nullptr);
+        window_quad(*g, d.x, d.y, d.w, d.h, 1.0f);
+        ++stats_drawn_;
+    }
+
+    // 3. Barra de tareas: botón "+" (terminal nueva) y miniaturas de las ventanas.
+    const float bar_h = snap.taskbar_height;
+    if (bar_h > 0.0f) {
+        solid(0, H - bar_h, W, bar_h, 0.04f, 0.05f, 0.08f, 0.86f, 0.0f);
+        solid(0, H - bar_h, W, 1.0f, 1.0f, 1.0f, 1.0f, 0.08f, 0.0f);
+        for (uint32_t k = 0; k < snap.task_count; ++k) {
+            const TaskItem& t = snap.task[k];
+            const float bg = t.focused ? 0.16f : (t.hovered ? 0.11f : 0.05f);
+            solid(t.x, t.y, t.w, t.h, 1.0f, 1.0f, 1.0f, bg, 6.0f);
+            if (t.slot == kNoSlot) {
+                const float cx = t.x + t.w * 0.5f, cy = t.y + t.h * 0.5f;
+                solid(cx - 9.0f, cy - 1.5f, 18.0f, 3.0f, 1.0f, 1.0f, 1.0f, 0.9f, 1.5f);
+                solid(cx - 1.5f, cy - 9.0f, 3.0f, 18.0f, 1.0f, 1.0f, 1.0f, 0.9f, 1.5f);
+                continue;
+            }
+            if (const GpuSlot* g = usable(t.slot, t.generation)) {
+                const float pad = 5.0f;
+                const float aw = t.w - 2 * pad, ah = t.h - 2 * pad - 3.0f;
+                const float s = std::min(aw / float(g->width), ah / float(g->height));
+                const float tw = std::round(float(g->width) * s), th = std::round(float(g->height) * s);
+                window_quad(*g, std::round(t.x + (t.w - tw) * 0.5f), std::round(t.y + pad + (ah - th) * 0.5f), tw, th,
+                            t.minimized ? 0.45f : 1.0f);
+            }
+            if (t.focused) solid(t.x + t.w * 0.3f, t.y + t.h - 3.0f, t.w * 0.4f, 3.0f, 0.24f, 0.62f, 1.0f, 1.0f, 1.5f);
+            else solid(t.x + t.w * 0.44f, t.y + t.h - 3.0f, t.w * 0.12f, 3.0f, 1.0f, 1.0f, 1.0f, 0.45f, 1.5f);
+        }
+    }
+
+    // 4. Cursor encima de todo.
+    const Config& cfg = config();
+    const float size = 24.0f * cfg.cursor_scale;
+    PanelConstants cur = {};
+    XMStoreFloat4x4(&cur.wvp, rect_matrix(std::round(snap.screen_cursor_x * (W - 1.0f)),
+                                          std::round(snap.screen_cursor_y * (H - 1.0f)), size, size));
+    cur.params[0] = 1.0f;
+    cur.params[2] = 1.0f;
+    draw(cur, nullptr);
+
+    const uint64_t now = GetTickCount64();
+    if (now - last_stats_ms_ >= 5000) {
+        last_stats_ms_ = now;
+        log_line("render escritorio: frames=%llu bb=%ux%u ventanas=%u dibujadas=%u barra=%u fondo=%s",
+                 static_cast<unsigned long long>(frame_counter_), width, height, snap.desk_count, stats_drawn_,
+                 snap.task_count, wallpaper::get(device_, width, height, srgb) ? "imagen" : "degradado");
+        stats_drawn_ = stats_skipped_ = 0;
+    }
+}
+
 void Renderer::on_present(IDXGISwapChain* swap_chain) {
     in_present_.fetch_add(1, std::memory_order_acq_rel);
     struct Leave {
@@ -628,6 +780,8 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
         return;
     }
     g_screen_aspect.store(float(bb.Width) / float(bb.Height), std::memory_order_relaxed);
+    g_screen_width.store(bb.Width, std::memory_order_relaxed);
+    g_screen_height.store(bb.Height, std::memory_order_relaxed);
     const DXGI_FORMAT rtv_format = rtv_format_for(bb.Format);
     const bool srgb = is_srgb(rtv_format);
 
@@ -643,7 +797,7 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
 
     SceneSnapshot snap;
     if (!SceneBuffer::instance().get(config().camera_latency_frames, snap) ||
-        (snap.panel_count == 0 && !snap.screen_cursor_visible)) {
+        (snap.panel_count == 0 && !snap.screen_cursor_visible && !snap.flat_desktop)) {
         back_buffer->Release();
         return;
     }
@@ -671,7 +825,8 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
 
     StateBackup backup;
     backup.capture(context_);
-    draw_scene(snap, rtv, bb.Width, bb.Height);
+    if (snap.flat_desktop) draw_desktop(snap, rtv, bb.Width, bb.Height, srgb);
+    else draw_scene(snap, rtv, bb.Width, bb.Height);
     backup.restore(context_);
     rtv->Release();
 }

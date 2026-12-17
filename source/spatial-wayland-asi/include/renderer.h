@@ -41,6 +41,9 @@ private:
     void upload_slots(uint8_t* base, bool srgb);
     void upload_slot(uint8_t* base, uint32_t index, bool srgb);
     void draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv, uint32_t width, uint32_t height);
+    // Escritorio plano: fondo opaco, ventanas 2D con sombra, barra de tareas y cursor.
+    void draw_desktop(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv, uint32_t width, uint32_t height,
+                      bool srgb);
 
     std::atomic<int> in_present_{0};
     bool failed_ = false;

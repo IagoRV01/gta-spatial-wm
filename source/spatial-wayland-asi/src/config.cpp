@@ -136,11 +136,23 @@ void load_config(HMODULE module) {
         c.key_anchor = defaults.key_anchor;
         std::snprintf(c.key_desktop_name, sizeof(c.key_desktop_name), "%s", defaults.key_desktop_name);
     }
+    {
+        char style[16] = {};
+        GetPrivateProfileStringA("Desktop", "Style", "flat", style, sizeof(style), ini);
+        c.desktop_flat = !(style[0] == '3' || style[0] == 'd' || style[0] == 'D');
+        GetPrivateProfileStringA("Desktop", "Wallpaper", "auto", c.wallpaper, sizeof(c.wallpaper), ini);
+        if (char* semi = std::strchr(c.wallpaper, ';')) *semi = '\0';
+        for (size_t i = std::strlen(c.wallpaper); i > 0 && (c.wallpaper[i - 1] == ' ' || c.wallpaper[i - 1] == '\t'); --i) {
+            c.wallpaper[i - 1] = '\0';
+        }
+        if (c.wallpaper[0] == '\0') std::snprintf(c.wallpaper, sizeof(c.wallpaper), "auto");
+    }
     g_config = c;
 
-    log_line("SpatialWayland cargado. ini=%s latency=%d sens=%.2f width=%.2fm dist=%.2fm teclas=0x%02X/0x%02X/0x%02X/0x%02X",
+    log_line("SpatialWayland cargado. ini=%s latency=%d sens=%.2f width=%.2fm dist=%.2fm teclas=0x%02X/0x%02X/0x%02X/0x%02X "
+             "escritorio=%s fondo=%s",
              ini, c.camera_latency_frames, c.mouse_sensitivity, c.default_width_m, c.spawn_distance_m, c.key_desktop,
-             c.key_summon, c.key_scale, c.key_anchor);
+             c.key_summon, c.key_scale, c.key_anchor, c.desktop_flat ? "plano" : "3d", c.wallpaper);
 }
 
 void log_line(const char* fmt, ...) {

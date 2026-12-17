@@ -27,11 +27,24 @@ void on_keyboard(DWORD key, WORD repeats, BYTE scan_code, BOOL is_extended, BOOL
 void install_keyboard_capture();
 void remove_keyboard_capture();
 
+// Movimiento relativo del ratón acumulado desde la última llamada, leído de WM_INPUT (raw
+// input) en la subclase de la ventana: 1:1 en píxeles y sin el límite por frame de los
+// controles de GTA. Devuelve false si todavía no ha llegado ningún WM_INPUT de ratón.
+bool take_raw_mouse(int& dx, int& dy);
+// Botones (máscara como poll_mouse_buttons) pulsados desde la última llamada según WM_INPUT:
+// detecta clics tan rápidos que pulsan y sueltan entre dos sondeos.
+uint32_t take_raw_presses();
+
 uint32_t take_hotkeys();
 bool f11_held();
 bool shift_held();
+bool alt_held();
 
-// Slot que recibe el teclado (gtwl::kNoSlot = modo juego, nada se reenvía).
+// Destino de teclado del escritorio plano sin ventana con foco: se captura (no llega a GTA ni
+// a otros mods) pero no se reenvía a ninguna ventana.
+constexpr uint32_t kKeySink = 0xFFFFFFFEu;
+
+// Slot que recibe el teclado (gtwl::kNoSlot = modo juego, nada se reenvía; kKeySink = se traga).
 void set_key_target(uint32_t slot);
 uint32_t key_target();
 

@@ -9,7 +9,8 @@ cbuffer PanelConstants : register(b0)
     float4 g_cursor;   // xy = UV del cursor, z = escala del cursor, w = 1 si visible
     float4 g_params;   // x = opacidad, y = resaltado (bit0 apuntado, bit1 foco), z = modo, w = textura opaca
     float4 g_tex_size; // xy = tamaño de la textura en píxeles, zw = 1/tamaño
-    float4 g_border;   // color del borde (premultiplicado en el shader)
+    float4 g_border;   // color del borde / relleno (premultiplicado en el shader)
+    float4 g_misc;     // x = margen de sombra px, y = radio de esquinas px, z = grosor del borde px
 };
 
 Texture2D g_texture : register(t0);
@@ -60,13 +61,53 @@ float4 arrow_color(float2 p)
     return float4(white.xxx * alpha, alpha);
 }
 
+// Distancia con signo a una caja de esquinas redondeadas centrada en el origen.
+float round_box(float2 p, float2 half_size, float r)
+{
+    float2 q = abs(p) - half_size + r;
+    return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - r;
+}
+
 float4 PSMain(PSInput input) : SV_TARGET
 {
+    uint mode = (uint)(g_params.z + 0.5f);
     // Modo 1: cursor en pantalla (fuera de cualquier ventana). La UV (0,0) es el punto activo.
-    if (g_params.z > 0.5f)
+    if (mode == 1u)
     {
         float2 p = input.uv * 24.0f;
         return arrow_color(p);
+    }
+    // Modo 2: fondo del escritorio plano (imagen si w = 1; si no, degradado), opaco.
+    if (mode == 2u)
+    {
+        if (g_params.w > 0.5f)
+        {
+            return float4(g_texture.Sample(g_sampler, input.uv).rgb, 1.0f);
+        }
+        float2 uv = input.uv;
+        float3 c = lerp(float3(0.10f, 0.15f, 0.26f), float3(0.02f, 0.03f, 0.07f), uv.y);
+        float2 d = (uv - float2(0.68f, 0.28f)) * float2(1.6f, 2.4f);
+        c += float3(0.10f, 0.22f, 0.42f) * 0.55f * exp(-dot(d, d) * 2.0f);
+        return float4(c, 1.0f);
+    }
+    // xy en píxeles respecto al centro del quad (g_tex_size.xy = tamaño del quad en píxeles).
+    float2 size = g_tex_size.xy;
+    float2 pc = input.uv * size - size * 0.5f;
+    // Modo 3: sombra difusa de una ventana (el quad sobresale g_misc.x px por cada lado).
+    if (mode == 3u)
+    {
+        float m = max(g_misc.x, 1.0f);
+        float dist = round_box(pc, size * 0.5f - m, g_misc.y);
+        float a = saturate(1.0f - dist / m);
+        a = a * a * 0.45f;
+        return float4(0.0f, 0.0f, 0.0f, a);
+    }
+    // Modo 4: rectángulo sólido con esquinas redondeadas (barra de tareas, botones).
+    if (mode == 4u)
+    {
+        float dist = round_box(pc, size * 0.5f, g_misc.y);
+        float a = g_border.a * saturate(0.5f - dist);
+        return float4(g_border.rgb * a, a);
     }
 
     float4 color = g_texture.Sample(g_sampler, input.uv);
@@ -82,7 +123,7 @@ float4 PSMain(PSInput input) : SV_TARGET
     {
         float2 px = input.uv * g_tex_size.xy;
         float edge = min(min(px.x, g_tex_size.x - px.x), min(px.y, g_tex_size.y - px.y));
-        float k = saturate(4.0f - edge);
+        float k = saturate((g_misc.z > 0.0f ? g_misc.z : 4.0f) - edge);
         float4 border = float4(g_border.rgb * g_border.a, g_border.a);
         color = lerp(color, border, k);
     }

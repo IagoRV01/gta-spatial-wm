@@ -127,7 +127,11 @@ pub struct IpcHeader {
     /// 1 si el compositor considera que GTA está vivo.
     pub client_attached: AtomicU32,
     pub reserved0: AtomicU32,
-    pub reserved: [u8; 136],
+    /// Área de trabajo del escritorio plano de GTA (back buffer menos barra de tareas):
+    /// tamaño de las ventanas maximizadas. 0 = desconocida. Escrita por GTA.
+    pub work_width: AtomicU32,
+    pub work_height: AtomicU32,
+    pub reserved: [u8; 128],
 }
 
 #[repr(C)]
@@ -156,7 +160,15 @@ pub struct IpcSlot {
     pub local_offset: [AtomicU32; 3],
     pub local_yaw_deg: AtomicU32,
     pub anchor_entity: AtomicU32,
-    pub reserved: [u8; 28],
+    // --- Peticiones del cliente (contadores escritos SOLO por el compositor) ---
+    /// xdg_toplevel.move: el cliente pide arrastrar la ventana (barra de título).
+    pub move_serial: AtomicU32,
+    /// xdg_toplevel.resize: el cliente pide redimensionar desde `resize_edges`.
+    pub resize_serial: AtomicU32,
+    pub resize_edges: AtomicU32,
+    /// xdg_toplevel.set_minimized.
+    pub minimize_serial: AtomicU32,
+    pub reserved: [u8; 12],
 }
 
 #[repr(C)]
@@ -218,7 +230,9 @@ const _: () = {
     assert!(offset_of!(IpcHeader, focused_slot) == 108);
     assert!(offset_of!(IpcHeader, client_attached) == 112);
     assert!(offset_of!(IpcHeader, reserved0) == 116);
-    assert!(offset_of!(IpcHeader, reserved) == 120);
+    assert!(offset_of!(IpcHeader, work_width) == 120);
+    assert!(offset_of!(IpcHeader, work_height) == 124);
+    assert!(offset_of!(IpcHeader, reserved) == 128);
 
     assert!(size_of::<IpcSlot>() == SLOT_SIZE);
     assert!(offset_of!(IpcSlot, state) == 0);
@@ -243,7 +257,11 @@ const _: () = {
     assert!(offset_of!(IpcSlot, local_offset) == 464);
     assert!(offset_of!(IpcSlot, local_yaw_deg) == 476);
     assert!(offset_of!(IpcSlot, anchor_entity) == 480);
-    assert!(offset_of!(IpcSlot, reserved) == 484);
+    assert!(offset_of!(IpcSlot, move_serial) == 484);
+    assert!(offset_of!(IpcSlot, resize_serial) == 488);
+    assert!(offset_of!(IpcSlot, resize_edges) == 492);
+    assert!(offset_of!(IpcSlot, minimize_serial) == 496);
+    assert!(offset_of!(IpcSlot, reserved) == 500);
 
     assert!(size_of::<IpcFrameHeader>() == FRAME_HEADER_SIZE);
     assert!(offset_of!(IpcFrameHeader, width) == 0);
@@ -436,6 +454,35 @@ impl IpcRegion {
                 s.flags.fetch_and(!SLOT_FLAG_FOCUSED, Ordering::AcqRel);
             }
         }
+    }
+
+    /// Petición xdg_toplevel.move del cliente (arrastrar la barra de título): GTA mueve la
+    /// ventana en su escritorio plano mientras el botón siga pulsado.
+    pub fn request_move(&self, index: usize) {
+        self.slot(index).move_serial.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Petición xdg_toplevel.resize desde `edges` (valores de xdg_toplevel.resize_edge).
+    pub fn request_resize(&self, index: usize, edges: u32) {
+        let s = self.slot(index);
+        s.resize_edges.store(edges, Ordering::Relaxed);
+        s.resize_serial.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Petición xdg_toplevel.set_minimized: GTA la oculta en su barra de tareas.
+    pub fn request_minimize(&self, index: usize) {
+        self.slot(index).minimize_serial.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Área de trabajo del escritorio plano publicada por GTA (None si aún no la conoce).
+    pub fn work_area(&self) -> Option<(i32, i32)> {
+        let h = self.header();
+        let w = h.work_width.load(Ordering::Acquire);
+        let ht = h.work_height.load(Ordering::Acquire);
+        if w < 320 || ht < 200 {
+            return None;
+        }
+        Some((w.min(MAX_WIDTH as u32) as i32, ht.min(MAX_HEIGHT as u32) as i32))
     }
 
     /// Asigna el slot a una ventana nueva: incrementa la generación para que GTA

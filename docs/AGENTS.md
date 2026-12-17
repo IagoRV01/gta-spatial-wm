@@ -134,17 +134,24 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   están en `271590-mods/respaldo-20261217/`. Síntoma en `ScriptHookV.log`: `Creating threads` y
   ninguna línea `Launching main()` (lo normal es ~10 s después).
 - **Daemon de swap del usuario** (`~/.local/bin/bc250-bg-swap.py`, unidades `bc250-bg-swap*`): mete
-  `Launcher.exe` en el cgroup `bc250-bg-swap-jail.service` (`MemoryHigh=384M`) y GTA5.exe **nace
-  dentro** (Wine lo crea con fork desde el launcher), con casi todo el juego en swap y 15-35 FPS.
-  Con el pc_settings bueno carga igual. Para pruebas: `systemd-run --user --collect
-  --unit=gta-wm-test-unjail bash $PWD/scripts/bc250_unjail_gta.sh 900` antes de `start` (lo saca
-  al nacer; moverlo después no sirve porque la memoria ya cargada sigue contando en la jaula). No
-  modificar el daemon sin permiso del usuario.
+  launchers y ayudantes del escritorio en el cgroup `bc250-bg-swap-jail.service`
+  (`MemoryHigh=384M`). Metía también `Launcher.exe` de Rockstar, y GTA5.exe **nacía dentro** (Wine
+  lo crea con fork desde el launcher): casi todo el juego en swap y 15-35 FPS. El 2026-12-17, a
+  petición del usuario, **solo** se sacó `Launcher.exe` (quitado de `ALWAYS_JAIL_COMM`, añadido a
+  `NEVER_JAIL_COMM`); todo lo demás sigue enjaulado a propósito (el usuario quiere RAM libre).
+  Original en `~/.local/bin/bc250-bg-swap.py.bak-20261217`. No cambiar nada más del daemon sin
+  permiso. `scripts/bc250_unjail_gta.sh` ya no hace falta (era el arreglo temporal de pruebas).
+- Al lanzar desde `bc250.py run`, no poner el texto `GTA5.exe` en el mismo comando que
+  `bc250_gta.sh start`: su `pgrep -f` encuentra el propio comando y dice "GTA ya está en marcha".
 - Para probar con sus mods sin tocar su instancia: crear otra overlay con el mismo `swap_prefix`
   (`ludora call test_instance_create '{"app":271590,"kind":"overlay","name":"X","swap_prefix":
   ["drive_c/users/steamuser/Documents/Rockstar Games/GTA V"]}'`), copiar con
   `cp -a --reflink=always` `271590-mods/files` y `prefix/0` (btrfs: instantáneo, sin espacio),
   `GTA_INSTANCE=X scripts/bc250_gta.sh ...`, y al final `ludora test_instance_delete 271590 name=X`.
+- Escritorio plano: ydotool mueve el raw input ~0,9:1 (la segunda tanda de un arrastre sí cuadra
+  1:1); apuntar con pasos pequeños y comprobar con captura. `ydotool click 0xC0` pulsa y suelta en
+  el mismo frame: el plugin lo recupera con los flags de botón de `WM_INPUT`
+  (`take_raw_presses`). KWrite usa decoraciones de cliente: título = `xdg_toplevel.move`.
 - Choques de teclas con sus mods: Menyoo F8 (abrir), F9 (Spooner), F11 (clone protection);
   LocalOnline F10; GTAResort F6/F7/F9; Gori Online M. Con sus mods usar `[Hotkeys]`
   `INSERT/PAGEUP/PAGEDOWN/END`. Todos leen el teclado con el callback de ScriptHookV (Menyoo

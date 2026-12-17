@@ -59,6 +59,9 @@ inline bool is_disabled_control_just_pressed(int pad, int control) {
 }
 
 // ---- HUD ----
+inline void hide_hud_and_radar_this_frame() { shv::invoke<void>(0x719FF505F097FD20ull); }
+inline void thefeed_hide_this_frame() { shv::invoke<void>(0x25F87B30C382FCA7ull); }
+inline void hide_help_text_this_frame() { shv::invoke<void>(0xD46923FC481CA285ull); }
 inline bool is_pause_menu_active() { return shv::invoke<int>(0xB0034A223497FFCBull) != 0; }
 inline void begin_text_command_thefeed_post(const char* text_label) {
     shv::invoke<void>(0x202709F4C58A0424ull, text_label);

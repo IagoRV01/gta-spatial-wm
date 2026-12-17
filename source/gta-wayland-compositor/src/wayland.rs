@@ -951,9 +951,12 @@ impl XdgShellHandler for GtaWm {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
+        // Con el escritorio plano de GTA, maximizada = su área de trabajo (pantalla menos la
+        // barra de tareas) para verse a resolución nativa; si no, el máximo del IPC.
+        let (mw, mh) = self.ipc.work_area().unwrap_or((MAX_WIDTH as i32, MAX_HEIGHT as i32));
         surface.with_pending_state(|state| {
             state.states.set(xdg_toplevel::State::Maximized);
-            state.size = Some((MAX_WIDTH as i32, MAX_HEIGHT as i32).into());
+            state.size = Some((mw, mh).into());
         });
         if surface.is_initial_configure_sent() {
             surface.send_pending_configure();
@@ -1001,6 +1004,30 @@ impl XdgShellHandler for GtaWm {
         });
         if surface.is_initial_configure_sent() {
             surface.send_pending_configure();
+        }
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: WlSeat, _serial: Serial) {
+        if let Some(slot) = self.slot_of_surface(surface.wl_surface()) {
+            self.ipc.request_move(slot);
+        }
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: WlSeat,
+        _serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        if let Some(slot) = self.slot_of_surface(surface.wl_surface()) {
+            self.ipc.request_resize(slot, edges as u32);
+        }
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        if let Some(slot) = self.slot_of_surface(surface.wl_surface()) {
+            self.ipc.request_minimize(slot);
         }
     }
 

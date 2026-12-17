@@ -15,6 +15,10 @@ namespace {
 std::atomic<uint32_t> g_hotkeys{0};
 std::atomic<bool> g_f11{false};
 std::atomic<uint32_t> g_key_target{kNoSlot};
+std::atomic<int> g_raw_dx{0};
+std::atomic<int> g_raw_dy{0};
+std::atomic<bool> g_raw_seen{false};
+std::atomic<uint32_t> g_raw_presses{0};
 
 // Filtro de AltGr: Windows (y Wine) envían AltGr como Ctrl izquierdo sintético + Alt
 // derecho. Si se reenviara ese Ctrl, xkb vería Ctrl+AltGr y en una terminal "AltGr+2"
@@ -107,6 +111,7 @@ void on_keyboard(DWORD key, WORD /*repeats*/, BYTE scan_code, BOOL is_extended, 
     const uint32_t slot = g_key_target.load(std::memory_order_acquire);
     if (slot == kNoSlot) return;  // modo juego: el teclado es de GTA
     if (repeat) return;           // la repetición la hace el cliente Wayland (repeat_info)
+    if (slot >= kMaxSlots) return;  // escritorio sin ventana con foco: se traga
 
     const uint32_t code = encode_key(key, scan_code, is_extended);
     const bool is_lctrl = scan_code == kScanLCtrl && !is_extended;
@@ -169,6 +174,26 @@ LRESULT CALLBACK capture_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
             break;
         }
+        case WM_INPUT: {
+            // Solo se lee (GetRawInputData se puede llamar varias veces): GTA lo sigue recibiendo.
+            RAWINPUT raw;
+            UINT size = sizeof(raw);
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) !=
+                    UINT(-1) &&
+                raw.header.dwType == RIM_TYPEMOUSE) {
+                const USHORT f = raw.data.mouse.usButtonFlags;
+                const uint32_t down = ((f & RI_MOUSE_LEFT_BUTTON_DOWN) ? 1u : 0u) | ((f & RI_MOUSE_RIGHT_BUTTON_DOWN) ? 2u : 0u) |
+                                      ((f & RI_MOUSE_MIDDLE_BUTTON_DOWN) ? 4u : 0u) | ((f & RI_MOUSE_BUTTON_4_DOWN) ? 8u : 0u) |
+                                      ((f & RI_MOUSE_BUTTON_5_DOWN) ? 16u : 0u);
+                if (down) g_raw_presses.fetch_or(down, std::memory_order_relaxed);
+                if (!(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+                    g_raw_dx.fetch_add(raw.data.mouse.lLastX, std::memory_order_relaxed);
+                    g_raw_dy.fetch_add(raw.data.mouse.lLastY, std::memory_order_relaxed);
+                    g_raw_seen.store(true, std::memory_order_release);
+                }
+            }
+            break;
+        }
         case WM_CHAR:
         case WM_SYSCHAR:
         case WM_DEADCHAR:
@@ -222,9 +247,25 @@ void remove_keyboard_capture() {
     }
 }
 
+bool take_raw_mouse(int& dx, int& dy) {
+    dx = g_raw_dx.exchange(0, std::memory_order_relaxed);
+    dy = g_raw_dy.exchange(0, std::memory_order_relaxed);
+    return g_raw_seen.load(std::memory_order_acquire);
+}
+
+uint32_t take_raw_presses() {
+    uint32_t mask = g_raw_presses.exchange(0, std::memory_order_relaxed);
+    if (GetSystemMetrics(SM_SWAPBUTTON)) {
+        const uint32_t l = mask & 1u, r = (mask >> 1) & 1u;
+        mask = (mask & ~3u) | (l << 1) | r;
+    }
+    return mask;
+}
+
 uint32_t take_hotkeys() { return g_hotkeys.exchange(0, std::memory_order_acq_rel); }
 bool f11_held() { return g_f11.load(std::memory_order_acquire); }
 bool shift_held() { return (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0; }
+bool alt_held() { return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0; }
 
 void set_key_target(uint32_t slot) {
     const uint32_t previous = g_key_target.exchange(slot, std::memory_order_acq_rel);

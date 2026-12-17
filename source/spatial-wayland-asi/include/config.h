@@ -24,6 +24,13 @@ struct Config {
     unsigned key_scale = 0x7A;    // F11 mantenida + rueda: escala (Shift = resolución)
     unsigned key_anchor = 0x7B;   // F12: anclar / desanclar
     char key_desktop_name[16] = "F9";
+    // [Desktop]: aspecto del modo escritorio.
+    // Style=flat: escritorio 2D a pantalla completa (fondo, ventanas a resolución nativa, barra
+    // de tareas) que tapa el juego y su HUD. Style=3d: cursor sobre los paneles en el mundo.
+    bool desktop_flat = true;
+    // Wallpaper=auto (fondo de KDE Plasma de la pantalla principal), none (degradado) o una
+    // ruta de imagen PNG/JPEG/BMP (Windows o Z:\ruta\linux).
+    char wallpaper[MAX_PATH] = "auto";
 };
 
 const Config& config();

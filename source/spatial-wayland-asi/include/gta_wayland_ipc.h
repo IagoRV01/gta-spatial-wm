@@ -61,6 +61,12 @@ constexpr uint32_t kFrameFlagOpaque = 1u << 0;
 
 constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
 
+// Bordes de GtwlSlot::resize_edges (valores de xdg_toplevel.resize_edge).
+constexpr uint32_t kEdgeTop = 1;
+constexpr uint32_t kEdgeBottom = 2;
+constexpr uint32_t kEdgeLeft = 4;
+constexpr uint32_t kEdgeRight = 8;
+
 constexpr uint32_t kEvPointerMotion = 1;  // x=u [0,1], y=v [0,1]
 constexpr uint32_t kEvPointerButton = 2;  // code=BTN_* Linux, value=1/0
 constexpr uint32_t kEvPointerAxis = 3;    // code=0 vertical/1 horizontal, delta=pasos (+abajo)
@@ -112,7 +118,11 @@ struct GtwlHeader {
     uint32_t focused_slot;          // 108 foco de teclado según el compositor
     uint32_t client_attached;       // 112
     uint32_t reserved0;             // 116
-    uint8_t reserved[136];          // 120
+    // Área de trabajo del escritorio plano (back buffer menos la barra de tareas), escrita por
+    // GTA: el compositor la usa como tamaño de las ventanas maximizadas. 0 = desconocida.
+    uint32_t work_width;            // 120
+    uint32_t work_height;           // 124
+    uint8_t reserved[128];          // 128
 };
 
 struct GtwlSlot {
@@ -139,7 +149,12 @@ struct GtwlSlot {
     float local_offset[3];          // 464
     float local_yaw_deg;            // 476
     uint32_t anchor_entity;         // 480
-    uint8_t reserved[28];           // 484
+    // --- peticiones del cliente Wayland, escritas SOLO por el compositor (contadores) ---
+    uint32_t move_serial;           // 484 xdg_toplevel.move (arrastrar la barra de título)
+    uint32_t resize_serial;         // 488 xdg_toplevel.resize (arrastrar un borde)
+    uint32_t resize_edges;          // 492 bordes de la última petición (kEdge*)
+    uint32_t minimize_serial;       // 496 xdg_toplevel.set_minimized
+    uint8_t reserved[12];           // 500
 };
 
 struct GtwlFrameHeader {
@@ -196,7 +211,9 @@ static_assert(offsetof(GtwlHeader, compositor_pid) == 104);
 static_assert(offsetof(GtwlHeader, focused_slot) == 108);
 static_assert(offsetof(GtwlHeader, client_attached) == 112);
 static_assert(offsetof(GtwlHeader, reserved0) == 116);
-static_assert(offsetof(GtwlHeader, reserved) == 120);
+static_assert(offsetof(GtwlHeader, work_width) == 120);
+static_assert(offsetof(GtwlHeader, work_height) == 124);
+static_assert(offsetof(GtwlHeader, reserved) == 128);
 
 static_assert(sizeof(GtwlSlot) == kSlotSize);
 static_assert(offsetof(GtwlSlot, state) == 0);
@@ -221,7 +238,11 @@ static_assert(offsetof(GtwlSlot, width_m) == 460);
 static_assert(offsetof(GtwlSlot, local_offset) == 464);
 static_assert(offsetof(GtwlSlot, local_yaw_deg) == 476);
 static_assert(offsetof(GtwlSlot, anchor_entity) == 480);
-static_assert(offsetof(GtwlSlot, reserved) == 484);
+static_assert(offsetof(GtwlSlot, move_serial) == 484);
+static_assert(offsetof(GtwlSlot, resize_serial) == 488);
+static_assert(offsetof(GtwlSlot, resize_edges) == 492);
+static_assert(offsetof(GtwlSlot, minimize_serial) == 496);
+static_assert(offsetof(GtwlSlot, reserved) == 500);
 
 static_assert(sizeof(GtwlFrameHeader) == kFrameHeaderSize);
 static_assert(offsetof(GtwlFrameHeader, width) == 0);

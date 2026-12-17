@@ -59,8 +59,8 @@ gta-spatial-wm/                         (estructura fija: ver docs/AGENTS.md)
 
 | Offset     | Estructura           | Tamaño                    | Escritor                         |
 |------------|----------------------|---------------------------|----------------------------------|
-| `0x0`      | `Header`             | 256 B                     | compositor (excepto `client_heartbeat`) |
-| `0x1000`   | `Slot[8]`            | 8 × 512 B                 | compositor; bloque de colocación (432‥483) y `consumer_front` solo GTA |
+| `0x0`      | `Header`             | 256 B                     | compositor (excepto `client_heartbeat` y `work_width/height` 120‥127, de GTA) |
+| `0x1000`   | `Slot[8]`            | 8 × 512 B                 | compositor; bloque de colocación (432‥483) y `consumer_front` solo GTA; contadores de peticiones del cliente 484‥499 (compositor) |
 | `0x2000`   | `RingHeader`         | 128 B                     | `head` GTA, `tail` compositor    |
 | `0x2080`   | `Event[1024]`        | 32 KiB                    | GTA                              |
 | `0x10000`  | buffers de píxeles   | 24 × 8 298 496 B          | compositor (triple buffer)       |
@@ -79,6 +79,14 @@ a leer todo (head de la cola, `consumer_front`, generaciones).
 **Persistencia**: el compositor no depende de GTA. Detecta la muerte del juego porque
 `client_heartbeat` deja de avanzar 1,5 s → suelta teclas/botones y quita el foco; las apps
 siguen vivas. La colocación 3D se guarda en el propio slot y el plugin la recupera al volver.
+
+**Escritorio plano** (añadido sin cambiar tamaños, en campos que eran `reserved`):
+- `Slot.move_serial` / `resize_serial` + `resize_edges` / `minimize_serial` (484‥499): el
+  compositor los incrementa con `xdg_toplevel.move` / `resize` / `set_minimized`. GTA, si el
+  botón izquierdo sigue pulsado sobre esa ventana, arrastra o redimensiona (enviando `RESIZE`) en
+  su escritorio, o la minimiza en la barra de tareas.
+- `Header.work_width/height` (120‥127): área de trabajo del escritorio plano (back buffer menos
+  la barra de tareas). El compositor la usa como tamaño de las ventanas maximizadas.
 
 ## Eventos (GTA → compositor)
 
@@ -99,8 +107,9 @@ siguen vivas. La colocación 3D se guarda en el propio slot y el plugin la recup
 | Hilo | Qué hace | Toca |
 |---|---|---|
 | Script (fibra de ScriptHookV) | nativos de cámara/jugador, raycast, teclas F, colocación, eventos de ratón | metadatos, bloque de colocación, cola |
-| Render (callback de Present) | consume el triple buffer, sube texturas, dibuja, latido | `consumer_front`, `client_heartbeat` |
-| Ventana (callback de teclado de ScriptHookV + subclase propia de la ventana `grcWindow`) | detecta las teclas de `[Hotkeys]`; en modo escritorio la subclase se queda `WM_KEY*`/`WM_CHAR` antes que ScriptHookV (otros mods no los ven) y los reenvía | cola |
+| Render (callback de Present) | consume el triple buffer, sube texturas, dibuja (paneles 3D o el escritorio plano: fondo, ventanas, barra de tareas), latido | `consumer_front`, `client_heartbeat` |
+| Carga del fondo (hilo propio, una vez) | lee el fondo de KDE (`plasma-org.kde.plasma.desktop-appletsrc` por la unidad `Z:`), lo decodifica con WIC y lo escala | píxeles en RAM; la textura la crea el render |
+| Ventana (callback de teclado de ScriptHookV + subclase propia de la ventana `grcWindow`) | detecta las teclas de `[Hotkeys]`; en modo escritorio la subclase se queda `WM_KEY*`/`WM_CHAR` antes que ScriptHookV (otros mods no los ven) y los reenvía; lee (sin consumir) `WM_INPUT` para el cursor 1:1 y los clics rápidos | cola, acumuladores de ratón |
 
 Cámara y paneles se publican juntos en una instantánea por tick (`scene.h`), y el render
 toma la de hace `CameraLatencyFrames` ticks para compensar el desfase entre la

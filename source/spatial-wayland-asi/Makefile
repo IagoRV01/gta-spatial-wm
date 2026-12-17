@@ -25,7 +25,7 @@ DXMATH_TAG := oct2024
 DXMATH_DIR ?= $(ROOT)/tools/DirectXMath
 
 SRCS := src/dllmain.cpp src/config.cpp src/ipc_client.cpp src/rage_math.cpp src/scene.cpp \
-        src/renderer.cpp src/input_bridge.cpp src/spatial_manager.cpp
+        src/renderer.cpp src/input_bridge.cpp src/spatial_manager.cpp src/wallpaper.cpp
 OBJS := $(SRCS:src/%.cpp=$(BUILD)/%.o)
 DEPS := $(OBJS:.o=.d)
 
@@ -40,7 +40,7 @@ DXMATH_HDR := $(DXMATH_DIR)/Inc/DirectXMath.h
 # Todo estático: el .asi solo depende de DLLs del sistema (kernel32, user32, ScriptHookV).
 LDFLAGS := -shared -static -static-libgcc -static-libstdc++ -Wl,--subsystem,windows \
            -Wl,--no-insert-timestamp
-LDLIBS  := $(SHV_LIB) -luser32 -lkernel32 -luuid
+LDLIBS  := $(SHV_LIB) -luser32 -lkernel32 -lole32 -luuid
 
 .PHONY: all deps install clean check-layout
 

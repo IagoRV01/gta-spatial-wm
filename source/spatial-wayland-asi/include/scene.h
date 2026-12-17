@@ -22,6 +22,24 @@ struct PanelView {
     float cursor_v = 0.0f;
 };
 
+// Escritorio plano: rectángulos en píxeles del back buffer (esquina superior izquierda).
+struct DeskWindow {
+    uint32_t slot = 0;
+    uint32_t generation = 0;
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    bool focused = false;
+};
+
+// Botón de la barra de tareas. slot == gtwl::kNoSlot: botón "+" (terminal nueva).
+struct TaskItem {
+    uint32_t slot = 0;
+    uint32_t generation = 0;
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    bool focused = false;
+    bool minimized = false;
+    bool hovered = false;
+};
+
 struct SceneSnapshot {
     uint64_t sequence = 0;
     bool valid = false;
@@ -32,6 +50,13 @@ struct SceneSnapshot {
     bool screen_cursor_visible = false;
     float screen_cursor_x = 0.5f;
     float screen_cursor_y = 0.5f;
+    // --- escritorio plano (config().desktop_flat en modo escritorio) ---
+    bool flat_desktop = false;
+    float taskbar_height = 0.0f;
+    uint32_t desk_count = 0;
+    DeskWindow desk[gtwl::kMaxSlots];  // de atrás hacia delante
+    uint32_t task_count = 0;
+    TaskItem task[gtwl::kMaxSlots + 1];
 };
 
 class SceneBuffer {
@@ -50,3 +75,6 @@ private:
 
 // Relación de aspecto del back buffer, escrita por el hilo de render.
 inline std::atomic<float> g_screen_aspect{16.0f / 9.0f};
+// Tamaño del back buffer en píxeles (hilo de render -> hilo de script, escritorio plano).
+inline std::atomic<uint32_t> g_screen_width{1920};
+inline std::atomic<uint32_t> g_screen_height{1080};

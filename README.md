@@ -136,7 +136,7 @@ systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-comp
 | Tecla | Acción |
 |---|---|
 | Mirar una ventana | Raycast continuo desde la cámara: borde cian + cursor en el punto apuntado |
-| **F9** | Modo escritorio ⇄ modo juego (solo si miras una ventana). En modo escritorio el personaje, la cámara y el menú de pausa quedan bloqueados; ratón y teclado van a las ventanas. El cursor se mueve con el ratón y salta entre ventanas. |
+| **F9** | Modo escritorio ⇄ modo juego. Por defecto es un **escritorio plano** que tapa el juego (ver abajo); con `[Desktop] Style=3d`, cursor sobre las ventanas en el mundo (solo si miras una). En ambos el personaje, la cámara y el menú de pausa quedan bloqueados y ratón y teclado van a las ventanas. |
 | **F10** | Trae la ventana activa a 2,5 m frente al jugador, mirando a la cámara. Si no hay ninguna, abre una terminal |
 | **Shift+F10** | Abre una terminal nueva |
 | **Shift+F9** | Cierra la ventana apuntada (no Ctrl+F10: en KDE es un atajo global de KWin) |
@@ -162,7 +162,29 @@ ScriptHookV: lo que escribes en una ventana **no llega a los demás mods** (por 
 ya no abre el menú de interacción de Gori Online). Solo los mods que leen el teclado con
 `GetAsyncKeyState` (algunas teclas de Menyoo) pueden seguir viéndolo.
 
-En modo escritorio el borde naranja indica qué ventana recibe el teclado (clic para cambiar).
+### Escritorio plano (`[Desktop] Style=flat`, por defecto)
+
+Al entrar en modo escritorio, GTA desaparece y se ve un escritorio:
+
+- **Fondo opaco** que tapa el juego, su HUD, el radar, los avisos y lo que dibujen otros mods
+  (Menyoo, GTAResort...). `Wallpaper=auto` usa el fondo de KDE Plasma de tu pantalla principal
+  (JPEG/PNG; si es JPEG XL/AVIF/WebP, el siguiente que haya o un degradado); también acepta
+  `none` o la ruta de una imagen.
+- **Ventanas en 2D a resolución nativa** (texto nítido), con sombra, en cascada, la activa encima.
+  Barra de título: arrastrar para moverla, botones de minimizar/maximizar/cerrar de la propia
+  aplicación (maximizada ocupa toda la pantalla menos la barra de tareas). Bordes: redimensionar.
+  **Alt+arrastrar** mueve cualquier ventana. Rueda = scroll; tecla de escala + rueda = zoom.
+- **Barra de tareas** abajo: `+` abre una terminal nueva; cada miniatura trae su ventana al
+  frente, o la minimiza si ya es la activa.
+- El cursor se mueve 1:1 con el ratón (raw input) y el teclado va a la ventana activa; si no hay
+  ninguna, se descarta (no llega al juego ni a otros mods).
+- El contador de FPS/CPU/GPU del **overlay de Steam** sigue viéndose: Steam lo dibuja después
+  del juego y desde dentro no se puede tapar ni ocultar. Se quita en Steam → Ajustes → En la
+  partida → contador de rendimiento.
+
+### Escritorio 3D (`Style=3d`) y ventanas en el mundo
+
+En modo escritorio 3D el borde naranja indica qué ventana recibe el teclado (clic para cambiar).
 Las ventanas nuevas aparecen solas frente al jugador. La posición de cada ventana se guarda en
 la memoria compartida: si reinicias GTA, vuelven a su sitio (las ancladas reaparecen frente a ti).
 
@@ -213,6 +235,9 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
   las teclas en `INSERT/PAGEUP/PAGEDOWN/END` y el teclado del modo escritorio aislado de los mods
   (P y M escritas en una ventana no abren la pausa ni el menú de Gori Online). Instalado de forma
   permanente en esa instancia; carga en ~10 s tras `Creating threads`.
+- Escritorio plano (2026-12-17): fondo de KDE, KWrite a resolución nativa, escribir, mover por
+  la barra de título, `+` de la barra de tareas, minimizar desde la miniatura, maximizar con el
+  botón de la ventana y volver al juego con el HUD intacto (capturas `frames/gta-94…103`).
 - Persistencia: la posición de cada ventana se restaura al reiniciar GTA; el compositor sobrevive
   a los cierres del juego y republica las ventanas al reconectarse.
 
@@ -224,5 +249,7 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
 - Composición por CPU y solo `wl_shm`; máximo 8 ventanas de hasta 1920×1080.
 - Los menús desplegables se cierran al pulsar fuera; la navegación por teclado dentro de menús
   con *grab* depende de la aplicación.
-- El cursor del modo escritorio se mueve con los deltas de `INPUT_LOOK_LR/UD` del juego (por eso
-  lo afecta la sensibilidad del ratón de GTA).
+- El cursor del modo escritorio usa el raw input (`WM_INPUT`) del ratón, 1:1 en píxeles; si el
+  juego no recibe `WM_INPUT`, usa los deltas de `INPUT_LOOK_LR/UD` (limitados a ±1 por frame y
+  afectados por la sensibilidad del ratón de GTA).
+- En el escritorio plano el juego se sigue renderizando detrás del fondo (consume GPU igual).

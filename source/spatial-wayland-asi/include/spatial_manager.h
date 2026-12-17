@@ -6,6 +6,7 @@
 
 #include "gta_wayland_ipc.h"
 #include "rage_math.h"
+#include "scene.h"
 
 struct PanelState {
     bool active = false;      // el slot tiene una ventana
@@ -26,6 +27,21 @@ struct PanelState {
     char title[96] = {};
     PanelBasis basis;
     bool basis_valid = false;
+    // --- escritorio plano ---
+    bool desk_placed = false;
+    float desk_cx = 0.0f;       // centro en píxeles del back buffer
+    float desk_cy = 0.0f;
+    float desk_scale = 1.0f;    // escala elegida (1 = resolución nativa)
+    bool minimized = false;
+    bool maximized = false;     // según el compositor (xdg_toplevel maximizada)
+    bool pending_focus = false; // ventana nueva abierta desde el escritorio: darle el foco
+    // Peticiones del cliente (contadores del IPC) y su estado pendiente.
+    uint32_t move_serial = 0;
+    uint32_t resize_serial = 0;
+    uint32_t minimize_serial = 0;
+    bool want_move = false;
+    bool want_minimize = false;
+    uint32_t want_resize_edges = 0;
 };
 
 class SpatialManager {
@@ -57,7 +73,18 @@ private:
         float yaw_deg = 0.0f;
         float pitch_deg = 0.0f;
         float width_m = 0.0f;
+        uint32_t flags = 0;
+        uint32_t move_serial = 0;
+        uint32_t resize_serial = 0;
+        uint32_t resize_edges = 0;
+        uint32_t minimize_serial = 0;
     };
+    // Rectángulo de una ventana en el escritorio plano (píxeles) y su escala efectiva.
+    struct DeskRect {
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+        float scale = 1.0f;
+    };
+    enum class WmDrag { None, Move, Resize };
 
     SpatialManager() = default;
     void tick();
@@ -75,6 +102,7 @@ private:
     void handle_hotkeys(uint32_t hotkeys);
     void handle_scaling();
     void handle_desktop();
+    void move_cursor(float aspect);
     void enter_desktop();
     void exit_desktop(bool announce);
     void toggle_anchor(uint32_t index);
@@ -82,6 +110,21 @@ private:
     int active_slot() const;
     int wheel_steps() const;  // + = rueda hacia abajo
     void publish_snapshot();
+    // Escritorio plano
+    void handle_flat_desktop();
+    DeskRect desk_rect(uint32_t index) const;
+    void desk_place_new(uint32_t index);
+    void desk_clamp(uint32_t index);
+    void sync_z_order();
+    void raise(int slot);
+    int top_visible(int exclude = -1) const;
+    void desk_focus(int slot);
+    int desk_hit(float mx, float my, float& u, float& v) const;
+    void build_taskbar(TaskItem* items, uint32_t& count) const;
+    int task_hit(float mx, float my) const;
+    void taskbar_click(int item);
+    void start_wm_drag(int slot, WmDrag kind, uint32_t edges, float mx, float my);
+    void publish_work_area();
     void notify(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
     PanelState panels_[gtwl::kMaxSlots];
@@ -110,4 +153,20 @@ private:
     int drag_slot_ = -1;
     uint32_t buttons_ = 0;
     int button_slot_[5] = {-1, -1, -1, -1, -1};
+
+    // Escritorio plano
+    bool flat_ = false;
+    int z_order_[gtwl::kMaxSlots] = {};  // de atrás hacia delante
+    int z_count_ = 0;
+    WmDrag wm_drag_ = WmDrag::None;
+    int wm_slot_ = -1;
+    uint32_t wm_edges_ = 0;
+    float wm_start_mx_ = 0.0f, wm_start_my_ = 0.0f;
+    float wm_start_cx_ = 0.0f, wm_start_cy_ = 0.0f;
+    DeskRect wm_start_rect_;
+    uint32_t wm_start_pw_ = 0, wm_start_ph_ = 0;
+    int wm_req_w_ = 0, wm_req_h_ = 0;
+    uint64_t wm_last_resize_ms_ = 0;
+    int hover_task_ = -1;
+    uint32_t work_w_ = 0, work_h_ = 0;
 };
