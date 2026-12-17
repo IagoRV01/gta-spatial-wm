@@ -100,7 +100,7 @@ siguen vivas. La colocación 3D se guarda en el propio slot y el plugin la recup
 |---|---|---|
 | Script (fibra de ScriptHookV) | nativos de cámara/jugador, raycast, teclas F, colocación, eventos de ratón | metadatos, bloque de colocación, cola |
 | Render (callback de Present) | consume el triple buffer, sube texturas, dibuja, latido | `consumer_front`, `client_heartbeat` |
-| Ventana (callback de teclado) | reenvía teclas en modo escritorio, detecta F9–F12 | cola |
+| Ventana (callback de teclado de ScriptHookV + subclase propia de la ventana `grcWindow`) | detecta las teclas de `[Hotkeys]`; en modo escritorio la subclase se queda `WM_KEY*`/`WM_CHAR` antes que ScriptHookV (otros mods no los ven) y los reenvía | cola |
 
 Cámara y paneles se publican juntos en una instantánea por tick (`scene.h`), y el render
 toma la de hace `CameraLatencyFrames` ticks para compensar el desfase entre la

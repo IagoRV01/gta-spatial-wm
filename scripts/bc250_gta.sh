@@ -6,7 +6,11 @@
 # los saca al cerrar, así que la instalación de Steam queda siempre vanilla y los mods del
 # usuario (instancia "mods") no se tocan.
 #
+# GTA_INSTANCE=mods usa la instancia de mods del usuario (solo con su permiso; "remove" la deja
+# como estaba).
+#
 #   update      copia target/SpatialWayland.asi (+ .ini si falta) a la instancia
+#   remove      quita SpatialWayland.asi/.ini/.log de la instancia
 #   start       lanza GTA V con la instancia (Steam, como el botón Jugar)
 #   stop        cierra GTA V y espera a que Ludora restaure la instalación vanilla
 #   wait-ingame [s]  espera a que ScriptHookV lance nuestro script (partida cargada)
@@ -16,7 +20,7 @@
 set -u
 cd "$(dirname "$0")/.."
 LUDORA="$HOME/ludora/ludora"
-NAME=spatialwayland
+NAME="${GTA_INSTANCE:-spatialwayland}"
 INST="$HOME/.local/share/Steam/ludora_instances/271590-$NAME/files"
 G="$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V"
 # Entorno de la sesión gráfica (como ~/gta.sh): Steam necesita DISPLAY/XAUTHORITY/DBUS.
@@ -34,7 +38,11 @@ case "${1:-status}" in
         cp target/SpatialWayland.asi "$INST/"
         [ -f "$INST/SpatialWayland.ini" ] || cp source/spatial-wayland-asi/SpatialWayland.ini "$INST/"
         rm -f "$INST/SpatialWayland.log"
-        ls "$INST" ;;
+        ls "$INST" | grep -iE "spatial|scripthook|dinput" ;;
+    remove)
+        applied && { echo "instancia aplicada (GTA abierto): usa stop primero"; exit 1; }
+        rm -f "$INST/SpatialWayland.asi" "$INST/SpatialWayland.ini" "$INST/SpatialWayland.log"
+        ls "$INST" | grep -i spatial || echo "sin archivos de SpatialWayland en $NAME" ;;
     start)
         running && { echo "GTA ya está en marcha"; exit 0; }
         "$LUDORA" test_instance_launch 271590 name=$NAME wait_seconds=60 2>&1 | grep -E '"launched"|"applied":' | head -2 ;;
@@ -58,5 +66,5 @@ case "${1:-status}" in
         echo "--- SpatialWayland.log"; grep -v "render:" "$(logfile)" 2>/dev/null | tail -6 ;;
     log) tail -"${2:-15}" "$(logfile)" ;;
     shot) WAYLAND_DISPLAY=wayland-0 spectacle -b -n -f -o "$PWD/$2" 2>/dev/null; ls -la "$2" ;;
-    *) sed -n '2,16p' "$0"; exit 2 ;;
+    *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

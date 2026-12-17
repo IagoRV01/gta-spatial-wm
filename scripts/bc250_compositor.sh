@@ -16,7 +16,11 @@ case "${1:-status}" in
             "$BIN" "$@"
         for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-gta" ] && break; sleep 0.1; done
         systemctl --user is-active $UNIT ;;
-    stop) systemctl --user stop $UNIT 2>/dev/null; systemctl --user reset-failed $UNIT 2>/dev/null; echo stopped ;;
+    stop)
+        systemctl --user stop $UNIT 2>/dev/null; systemctl --user reset-failed $UNIT 2>/dev/null
+        # Espera a que la unidad desaparezca: si no, un start inmediato falla con "already loaded".
+        for _ in $(seq 50); do systemctl --user status $UNIT >/dev/null 2>&1 || break; sleep 0.1; done
+        echo stopped ;;
     restart) "$0" stop; shift; "$0" start "$@" ;;
     status) systemctl --user status $UNIT --no-pager 2>&1 | head -5 ;;
 esac

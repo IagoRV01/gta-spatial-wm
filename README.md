@@ -144,6 +144,24 @@ systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-comp
 | **Shift+F11 + rueda** | Cambia la resolución en píxeles de la ventana apuntada |
 | **F12** | Ancla / desancla la ventana apuntada al vehículo en el que vas (o a tu personaje si vas a pie) |
 
+Las teclas se cambian en la sección `[Hotkeys]` de `SpatialWayland.ini` (`DesktopMode`, `Summon`,
+`Scale`, `Anchor`; admite F1-F24, letras, `INSERT`, `PAGEUP`, `END`... o un código VK `0x..`).
+Con otros mods conviene cambiarlas: Menyoo usa F8/F9, LocalOnline F10, GTAResort F6/F7/F9. Una
+combinación que no choca con ninguno de ellos:
+
+```ini
+[Hotkeys]
+DesktopMode=INSERT
+Summon=PAGEUP
+Scale=PAGEDOWN
+Anchor=END
+```
+
+En modo escritorio el plugin se queda los mensajes de teclado de la ventana del juego antes que
+ScriptHookV: lo que escribes en una ventana **no llega a los demás mods** (por ejemplo, la `M`
+ya no abre el menú de interacción de Gori Online). Solo los mods que leen el teclado con
+`GetAsyncKeyState` (algunas teclas de Menyoo) pueden seguir viéndolo.
+
 En modo escritorio el borde naranja indica qué ventana recibe el teclado (clic para cambiar).
 Las ventanas nuevas aparecen solas frente al jugador. La posición de cada ventana se guarda en
 la memoria compartida: si reinicias GTA, vuelven a su sitio (las ancladas reaparecen frente a ti).
@@ -171,6 +189,10 @@ Problemas frecuentes:
 - **Ctrl+F9 / Ctrl+F10 abren la vista de ventanas de KDE** → son atajos globales de KWin; por eso
   el plugin no usa esas combinaciones.
 - **F12 hace capturas de pantalla** → es el atajo de Steam; cámbialo en Steam → Ajustes → En la partida.
+- **Una tecla del plugin abre también el menú de otro mod** → cámbiala en `[Hotkeys]` (ver §5).
+- **Con ReShade + Majestic Upscaler (FSR) la historia se queda en "Entering Story Mode"** → visto
+  en la BC-250: el addon `Majestic_Upscaler.addon64` (y su carpeta `FSR`, que usa D3D12) cuelga
+  la carga bajo Proton; ReShade solo funciona. Pasa también sin SpatialWayland.
 - **`@`, `#`, `€` (AltGr) no salen** → arranca el compositor con `GTA_WM_XKB_LAYOUT=es`.
 - **Chromium/Electron no muestran nada** → solo hay `wl_shm` (sin dmabuf); usa
   `--ozone-platform=wayland --disable-gpu`. Firefox, GTK, Qt y terminales funcionan sin más.
@@ -184,6 +206,9 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
 - Konsole (flatpak) y kwrite aparecen como paneles 3D; F10, Shift+F10, F9 (modo escritorio con
   cursor, clics y menús desplegables), escritura con teclado real (distribución `es`), F11+rueda,
   F12 (anclado al jugador, sigue al caminar) y Shift+F9 verificados con entrada real (ydotool).
+- Con el montaje de mods del usuario (Gori Online, LocalOnline, GTAResort, Menyoo, NativeTrainer,
+  TrailerDirector, ReShade, x64i/x64j/update.rpf modificados) también funciona (2026-12-17), con
+  las teclas en `INSERT/PAGEUP/PAGEDOWN/END` y el teclado del modo escritorio aislado de los mods.
 - Persistencia: la posición de cada ventana se restaura al reiniciar GTA; el compositor sobrevive
   a los cierres del juego y republica las ventanas al reconectarse.
 

@@ -17,6 +17,13 @@ struct Config {
     float cursor_scale = 1.0f;        // tamaño del cursor virtual
     float max_ray_distance_m = 250.0f;
     bool notifications = true;
+    // Teclas rápidas (códigos VK de Windows), sección [Hotkeys] del .ini. Configurables porque
+    // otros mods suelen usar F9/F10 (p. ej. Menyoo Spooner = F9, LocalOnline = F10).
+    unsigned key_desktop = 0x78;  // F9: modo escritorio / juego (Shift = cerrar ventana)
+    unsigned key_summon = 0x79;   // F10: traer ventana / abrir terminal (Shift = terminal nueva)
+    unsigned key_scale = 0x7A;    // F11 mantenida + rueda: escala (Shift = resolución)
+    unsigned key_anchor = 0x7B;   // F12: anclar / desanclar
+    char key_desktop_name[16] = "F9";
 };
 
 const Config& config();

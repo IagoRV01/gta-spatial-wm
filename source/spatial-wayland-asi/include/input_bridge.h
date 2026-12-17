@@ -20,6 +20,13 @@ enum Hotkey : uint32_t {
 void on_keyboard(DWORD key, WORD repeats, BYTE scan_code, BOOL is_extended, BOOL is_with_alt,
                  BOOL was_down_before, BOOL is_up_now);
 
+// Subclase de la ventana del juego (por delante de la de ScriptHookV): en modo escritorio se
+// queda los mensajes de teclado para que los callbacks de teclado de otros mods (Menyoo,
+// trainers...) no reaccionen a lo que se escribe en las ventanas. Llamar desde el hilo de
+// script cuando ScriptHookV ya ha enganchado la ventana.
+void install_keyboard_capture();
+void remove_keyboard_capture();
+
 uint32_t take_hotkeys();
 bool f11_held();
 bool shift_held();

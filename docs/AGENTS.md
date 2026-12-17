@@ -104,7 +104,8 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   scripts/bc250_gta.sh log 20 / shot frames/x.png / status
   ```
 - Entrada real: `scripts/bc250_input.sh start|tap <evdev>|move dx dy|click|wheel n` (ydotool;
-  F9=67, F10=68, F11=87, F12=88, Shift=42, W=17, Esc=1, Enter=28). Pasa por el callback de teclado
+  F9=67, F10=68, F11=87, F12=88, Insert=110, RePág=104, AvPág=109, Fin=107, Shift=42, W=17,
+  Esc=1, Enter=28). Pasa por el callback de teclado
   de ScriptHookV igual que un teclado físico.
 - El log del plugin escribe cada 5 s una línea `render:` con paneles dibujados, distancia y posición
   en clip space del primer panel (`w` < 0 = detrás de la cámara).
@@ -121,8 +122,27 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   `WantsOfflineMode` a 0 y arrancarlo como el sistema (`systemd-run --user --collect ...
   /usr/bin/steam -steamdeck -silent`). Nunca lanzar Steam sin `-steamdeck` ni sin el entorno gráfico.
 
-- Con el montaje completo de mods del usuario, en esta máquina la historia se quedaba colgada en
-  "Entering Story Mode" (también sin nuestro plugin). Para probar, usar la instancia `spatialwayland`.
+- El montaje de mods del usuario (instancia `mods`) se quedaba en "Entering Story Mode" por el
+  addon de ReShade `Majestic_Upscaler.addon64` + carpeta `FSR` (D3D12 bajo Proton), instalados el
+  9 dic justo después de la última partida buena. Sin ellos carga (ReShade solo, sí). Para probar
+  con sus mods sin tocar su instancia: crear otra overlay con el mismo `swap_prefix` y copiar con
+  `cp -a --reflink=always` `271590-mods/files` y `prefix/0` (btrfs: instantáneo, sin espacio),
+  quitar lo que haga falta, `GTA_INSTANCE=<nombre> scripts/bc250_gta.sh ...`, y al final
+  `ludora test_instance_delete`. Nunca dejar SpatialWayland dentro de `mods` (`remove`).
+- Choques de teclas con sus mods: Menyoo F8 (abrir), F9 (Spooner), F11 (clone protection);
+  LocalOnline F10; GTAResort F6/F7/F9; Gori Online M. Con sus mods usar `[Hotkeys]`
+  `INSERT/PAGEUP/PAGEDOWN/END`. Todos leen el teclado con el callback de ScriptHookV (Menyoo
+  además con GetAsyncKeyState): la subclase de ventana del plugin (`install_keyboard_capture`)
+  se los oculta en modo escritorio.
+- Con sus mods, tras el menú principal aparece la pantalla de LocalOnline ("Choose how to play"):
+  Enter entra como su personaje (con el servidor 192.168.1.145 apagado usa la partida local).
+- Menú principal de GTA (landing page): Enter no selecciona nada; hay que hacer clic en STORY MODE.
+  Con ydotool: `mousemove --absolute -x 0 -y 0` y luego 100 × `mousemove -x 18 -y 10` (los
+  movimientos relativos pequeños van 1:1) y `click 0xC0`. Los mods leen teclas por frame: usar
+  `hold`/`release` con ~0,2 s en vez de `tap` para Enter y teclas de menú.
+- En el host no hay `konsole` (es flatpak; sí `ptyxis` y `kwrite`). Para escribir en una ventana:
+  `GTA_WM_TERMINAL="kwrite $PWD/debug/nota.txt" scripts/bc250_compositor.sh restart` (abre un
+  documento; sin argumento KWrite muestra una bienvenida sin campo de texto).
 - La partida guardada de la instancia vanilla tiene estrellas de búsqueda: Michael muere a menudo
   y reaparece en el hospital (Mount Zonah). F10 vuelve a traer la ventana.
 - Tras cargar, el juego usa una cámara de transición y luego **teletransporta** al jugador: la

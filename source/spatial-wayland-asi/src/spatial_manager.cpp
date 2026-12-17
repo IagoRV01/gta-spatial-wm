@@ -71,6 +71,7 @@ SpatialManager& SpatialManager::instance() {
 
 void SpatialManager::run() {
     log_line("Hilo de script iniciado");
+    input_bridge::install_keyboard_capture();
     for (;;) {
         tick();
         shv_scriptWait(0);
@@ -433,7 +434,8 @@ void SpatialManager::enter_desktop() {
     input_bridge::set_key_target(s);
     IpcClient::instance().push(kEvFocus, s, 0, 0, 0, 0, 0);
     last_active_ = target_.slot;
-    notify("Modo escritorio: %s (F9 vuelve al juego)", panels_[s].title[0] ? panels_[s].title : "ventana");
+    notify("Modo escritorio: %s (%s vuelve al juego)", panels_[s].title[0] ? panels_[s].title : "ventana",
+           config().key_desktop_name);
 }
 
 void SpatialManager::exit_desktop(bool announce) {
