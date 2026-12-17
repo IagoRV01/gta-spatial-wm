@@ -94,8 +94,11 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   (Wine lo ve como `S:\steamapps\...`). Steam corre en segundo plano (`-steamdeck -silent`).
 - **Ludora** (`~/ludora/ludora`, CLI de la herramienta del usuario) gestiona los mods como
   instancias *overlay*: la instalación de Steam queda vanilla y los archivos entran solo mientras
-  dura la sesión. `mods` = montaje completo del usuario (**no tocar**); `spatialwayland` = la
-  nuestra: solo `ScriptHookV.dll`, `dinput8.dll`, `SpatialWayland.asi/.ini`.
+  dura la sesión. `mods` = montaje completo del usuario: desde el 2026-12-17 lleva SpatialWayland
+  instalado a petición suya (con `[Hotkeys]` INSERT/PAGEUP/PAGEDOWN/END); no tocar nada más sin
+  permiso. `spatialwayland` = la nuestra: solo `ScriptHookV.dll`, `dinput8.dll`,
+  `SpatialWayland.asi/.ini`. Para actualizar el plugin en `mods`: `GTA_INSTANCE=mods
+  scripts/bc250_gta.sh update` (no pisa su `.ini`).
 - Todo con `scripts/bc250_gta.sh` (usa Ludora con el entorno de la sesión gráfica, que Steam
   necesita: sin `DISPLAY`/`XAUTHORITY`/`DBUS_SESSION_BUS_ADDRESS` el juego no arranca):
   ```
@@ -122,13 +125,26 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   `WantsOfflineMode` a 0 y arrancarlo como el sistema (`systemd-run --user --collect ...
   /usr/bin/steam -steamdeck -silent`). Nunca lanzar Steam sin `-steamdeck` ni sin el entorno gráfico.
 
-- El montaje de mods del usuario (instancia `mods`) se quedaba en "Entering Story Mode" por el
-  addon de ReShade `Majestic_Upscaler.addon64` + carpeta `FSR` (D3D12 bajo Proton), instalados el
-  9 dic justo después de la última partida buena. Sin ellos carga (ReShade solo, sí). Para probar
-  con sus mods sin tocar su instancia: crear otra overlay con el mismo `swap_prefix` y copiar con
+- **"Entering Story Mode" eterno con los mods del usuario** (2026-12-17, ~10 lanzamientos para
+  aislarlo). Causa: `Profiles/9307AFA1/pc_settings.bin` del perfil propio de la instancia `mods`
+  (`prefix/0`, del 2 dic). Con él se colgaba siempre con todos los mods; con el del perfil normal
+  carga. Una carga buena reescribe el archivo, así que una copia "se arreglaba sola" tras cargar
+  una vez con menos mods y despistaba la bisección. El viejo, el Majestic Upscaler (addon + `FSR/`,
+  quitado a petición del usuario) y el `settings.xml` que Majestic tocó (MSAA 0, SamplingMode 3)
+  están en `271590-mods/respaldo-20261217/`. Síntoma en `ScriptHookV.log`: `Creating threads` y
+  ninguna línea `Launching main()` (lo normal es ~10 s después).
+- **Daemon de swap del usuario** (`~/.local/bin/bc250-bg-swap.py`, unidades `bc250-bg-swap*`): mete
+  `Launcher.exe` en el cgroup `bc250-bg-swap-jail.service` (`MemoryHigh=384M`) y GTA5.exe **nace
+  dentro** (Wine lo crea con fork desde el launcher), con casi todo el juego en swap y 15-35 FPS.
+  Con el pc_settings bueno carga igual. Para pruebas: `systemd-run --user --collect
+  --unit=gta-wm-test-unjail bash $PWD/scripts/bc250_unjail_gta.sh 900` antes de `start` (lo saca
+  al nacer; moverlo después no sirve porque la memoria ya cargada sigue contando en la jaula). No
+  modificar el daemon sin permiso del usuario.
+- Para probar con sus mods sin tocar su instancia: crear otra overlay con el mismo `swap_prefix`
+  (`ludora call test_instance_create '{"app":271590,"kind":"overlay","name":"X","swap_prefix":
+  ["drive_c/users/steamuser/Documents/Rockstar Games/GTA V"]}'`), copiar con
   `cp -a --reflink=always` `271590-mods/files` y `prefix/0` (btrfs: instantáneo, sin espacio),
-  quitar lo que haga falta, `GTA_INSTANCE=<nombre> scripts/bc250_gta.sh ...`, y al final
-  `ludora test_instance_delete`. Nunca dejar SpatialWayland dentro de `mods` (`remove`).
+  `GTA_INSTANCE=X scripts/bc250_gta.sh ...`, y al final `ludora test_instance_delete 271590 name=X`.
 - Choques de teclas con sus mods: Menyoo F8 (abrir), F9 (Spooner), F11 (clone protection);
   LocalOnline F10; GTAResort F6/F7/F9; Gori Online M. Con sus mods usar `[Hotkeys]`
   `INSERT/PAGEUP/PAGEDOWN/END`. Todos leen el teclado con el callback de ScriptHookV (Menyoo

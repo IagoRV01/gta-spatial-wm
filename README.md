@@ -190,9 +190,11 @@ Problemas frecuentes:
   el plugin no usa esas combinaciones.
 - **F12 hace capturas de pantalla** → es el atajo de Steam; cámbialo en Steam → Ajustes → En la partida.
 - **Una tecla del plugin abre también el menú de otro mod** → cámbiala en `[Hotkeys]` (ver §5).
-- **Con ReShade + Majestic Upscaler (FSR) la historia se queda en "Entering Story Mode"** → visto
-  en la BC-250: el addon `Majestic_Upscaler.addon64` (y su carpeta `FSR`, que usa D3D12) cuelga
-  la carga bajo Proton; ReShade solo funciona. Pasa también sin SpatialWayland.
+- **Con muchos mods la historia se queda para siempre en "Entering Story Mode"** → visto en la
+  BC-250: el culpable era un `pc_settings.bin` viejo en
+  `Documents/Rockstar Games/GTA V/Profiles/<id>/` (el perfil propio de la instancia de mods).
+  Sin mods cargaba y con ellos se colgaba siempre. Cámbialo por el de un perfil que cargue (o
+  bórralo: el juego lo regenera) y guarda el viejo aparte. No tiene que ver con SpatialWayland.
 - **`@`, `#`, `€` (AltGr) no salen** → arranca el compositor con `GTA_WM_XKB_LAYOUT=es`.
 - **Chromium/Electron no muestran nada** → solo hay `wl_shm` (sin dmabuf); usa
   `--ozone-platform=wayland --disable-gpu`. Firefox, GTK, Qt y terminales funcionan sin más.
@@ -208,7 +210,9 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
   F12 (anclado al jugador, sigue al caminar) y Shift+F9 verificados con entrada real (ydotool).
 - Con el montaje de mods del usuario (Gori Online, LocalOnline, GTAResort, Menyoo, NativeTrainer,
   TrailerDirector, ReShade, x64i/x64j/update.rpf modificados) también funciona (2026-12-17), con
-  las teclas en `INSERT/PAGEUP/PAGEDOWN/END` y el teclado del modo escritorio aislado de los mods.
+  las teclas en `INSERT/PAGEUP/PAGEDOWN/END` y el teclado del modo escritorio aislado de los mods
+  (P y M escritas en una ventana no abren la pausa ni el menú de Gori Online). Instalado de forma
+  permanente en esa instancia; carga en ~10 s tras `Creating threads`.
 - Persistencia: la posición de cada ventana se restaura al reiniciar GTA; el compositor sobrevive
   a los cierres del juego y republica las ventanas al reconectarse.
 
