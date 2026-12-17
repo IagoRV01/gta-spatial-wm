@@ -130,8 +130,9 @@ public:
     }
 
     // Icono kIconSize² con filtrado bilineal al tamaño pedido.
-    void icon(const Icon& src, float x, float y, float size, float opacity = 1.0f) {
+    void icon(const Icon& src, float x, float y, float size, float opacity = 1.0f, float radius = 0.0f) {
         if (src.size() != size_t(kIconSize) * kIconSize) return;
+        const float half = size * 0.5f, rr = std::min(radius, half);
         const int x0 = std::max(0, int(x)), y0 = std::max(0, int(y));
         const int x1 = std::min(w_, int(std::ceil(x + size))), y1 = std::min(h_, int(std::ceil(y + size)));
         const float scale = float(kIconSize) / size;
@@ -150,12 +151,20 @@ public:
                     acc[2] += float((v >> 16) & 0xFF) * wgt;
                     acc[3] += float(v >> 24) * wgt;
                 }
-                const float a = acc[3] / 255.0f * opacity;
+                float mask = 1.0f;
+                if (rr > 0.0f) {  // recorte redondeado (p. ej. la foto del usuario en círculo)
+                    const float qx = std::fabs(px + 0.5f - x - half) - half + rr;
+                    const float qy = std::fabs(py + 0.5f - y - half) - half + rr;
+                    const float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
+                    const float dist = std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - rr;
+                    mask = std::clamp(0.5f - dist, 0.0f, 1.0f);
+                }
+                const float a = acc[3] / 255.0f * opacity * mask;
                 if (a <= 0.0f) continue;
                 uint32_t& d = px_[size_t(py) * w_ + px];
                 const float k = 1.0f - a;
                 auto chan = [&](int s, float src_premul) {
-                    return uint32_t(std::clamp(src_premul * opacity + float((d >> s) & 0xFF) * k, 0.0f, 255.0f)) << s;
+                    return uint32_t(std::clamp(src_premul * opacity * mask + float((d >> s) & 0xFF) * k, 0.0f, 255.0f)) << s;
                 };
                 d = chan(24, acc[3]) | chan(16, acc[2]) | chan(8, acc[1]) | chan(0, acc[0]);
             }
@@ -375,7 +384,10 @@ const Icon* Taskbar::icon_of(int app) const {
     return ic.empty() ? nullptr : &ic;
 }
 
-int Taskbar::visible_rows() const { return std::max(1, (menu_.h - kGridTop - 12) / kCellH); }
+int Taskbar::visible_rows() const {
+    if (plasma) return std::max(1, list_.h / 40);
+    return std::max(1, (menu_.h - kGridTop - 12) / kCellH);
+}
 
 void Taskbar::toast(const char* utf8, uint64_t now_ms) {
     toast_text_ = widen(utf8);
@@ -384,26 +396,39 @@ void Taskbar::toast(const char* utf8, uint64_t now_ms) {
 
 void Taskbar::filter() {
     const size_t count = apps ? apps->size() : 0;
-    if (query != last_query_ || count != last_app_count_ || apps_generation != last_generation_) {
-        if (query != last_query_) {
+    if (query != last_query_ || count != last_app_count_ || apps_generation != last_generation_ ||
+        section != last_section_ || plasma != last_plasma_) {
+        if (query != last_query_ || section != last_section_) {
             scroll = 0;
             selected = 0;
         }
         last_query_ = query;
         last_app_count_ = count;
         last_generation_ = apps_generation;
+        last_section_ = section;
+        last_plasma_ = plasma;
         filtered_.clear();
         const std::wstring q = lower(query);
-        if (q.empty() || lower(L"Terminal").find(q) != std::wstring::npos) filtered_.push_back(-1);
-        for (size_t i = 0; i < count; ++i) {
-            if (q.empty() || lower((*apps)[i]).find(q) != std::wstring::npos) filtered_.push_back(int(i));
+        if (plasma && q.empty() && section == 0) {
+            // Favoritos = las apps ancladas en el panel del usuario.
+            if (panel) {
+                for (int a : panel->pinned) {
+                    if (a >= 0 && size_t(a) < count) filtered_.push_back(a);
+                }
+            }
+        } else {
+            if (q.empty() || lower(L"Terminal").find(q) != std::wstring::npos) filtered_.push_back(-1);
+            for (size_t i = 0; i < count; ++i) {
+                if (q.empty() || lower((*apps)[i]).find(q) != std::wstring::npos) filtered_.push_back(int(i));
+            }
         }
     }
     const int n = int(filtered_.size());
+    const int cols = columns();
     selected = std::clamp(selected, 0, std::max(0, n - 1));
     const int rows = visible_rows();
-    const int total_rows = (n + kCols - 1) / kCols;
-    const int sel_row = selected / kCols;
+    const int total_rows = (n + cols - 1) / cols;
+    const int sel_row = selected / cols;
     if (sel_row < scroll) scroll = sel_row;
     if (sel_row >= scroll + rows) scroll = sel_row - rows + 1;
     scroll = std::clamp(scroll, 0, std::max(0, total_rows - rows));
@@ -433,6 +458,7 @@ void Taskbar::layout() {
 Hit Taskbar::hit(int mx, int my) const {
     Hit h;
     if (!shown) return h;
+    if (plasma) return hit_plasma(mx, my);
     if (menu_open && menu_.contains(mx, my)) {
         h.kind = HitKind::Menu;
         if (grid_.contains(mx, my)) {
@@ -474,6 +500,10 @@ uint64_t Taskbar::state_hash() const {
     hash_val(h, clock_minute_);
     hash_val(h, toast_shown_);
     hash_val(h, apps_generation);
+    hash_val(h, plasma);
+    hash_val(h, section);
+    hash_val(h, panel ? panel->pinned.size() : size_t(0));
+    hash_val(h, panel ? panel->valid : false);
     hash_val(h, icons ? icons->size() : size_t(0));
     hash_bytes(h, query.data(), query.size() * sizeof(wchar_t));
     hash_bytes(h, toast_text_.data(), toast_text_.size() * sizeof(wchar_t));
@@ -495,16 +525,40 @@ void Taskbar::update() {
         }
         return;
     }
+    if (plasma) {
+        build_tasks();
+        layout_plasma();
+    }
     filter();
-    layout();
+    if (!plasma) layout();
     SYSTEMTIME t;
     GetLocalTime(&t);
     clock_minute_ = t.wHour * 60 + t.wMinute;
     toast_shown_ = !toast_text_.empty() && GetTickCount64() < toast_until_;
-    const uint64_t h = state_hash();
+    uint64_t h = state_hash();
+    for (const PanelTask& tk : tasks_) {
+        hash_val(h, tk.app);
+        hash_val(h, tk.active);
+        hash_val(h, tk.all_minimized);
+        hash_val(h, tk.slots.size());
+    }
     if (published_ && h == last_hash_) return;
     last_hash_ = h;
     published_ = true;
+    if (plasma) {
+        draw_plasma_panel();
+        set_visible(kLayerClock, false);
+        if (menu_open) draw_kickoff();
+        else set_visible(kLayerMenu, false);
+        if (toast_shown_) draw_toast();
+        else set_visible(kLayerToast, false);
+        if (!menu_open && (hover.kind == HitKind::Task || hover.kind == HitKind::Pager || hover.kind == HitKind::ShowDesktop)) {
+            draw_plasma_tooltip();
+        } else {
+            set_visible(kLayerTooltip, false);
+        }
+        return;
+    }
     draw_dock();
     draw_clock();
     if (menu_open) draw_menu();
@@ -652,6 +706,314 @@ void Taskbar::draw_toast() {
     c.text(kShadow + 28, kShadow, kToastW - 40, kToastH, toast_text_, kWhite, kFontNormal, DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
     Layer l = make_layer(x - kShadow, y - kShadow, kToastW + kShadow * 2, kToastH + kShadow * 2, c);
     publish(kLayerToast, std::move(l));
+}
+
+
+// ---------------------------------------------------------------------------------------
+// Estilo Plasma: copia del panel de KDE del usuario (escritorio GTA)
+// ---------------------------------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kPlasmaAccent = 0xFF0C8EFFu;  // DecorationFocus del esquema del usuario
+constexpr uint32_t kPlasmaPanel = 0xE6202022u;
+constexpr uint32_t kPlasmaMenu = 0xF5242426u;
+constexpr int kPanelMargin = 8;   // panel flotante
+constexpr int kPanelH = 50;       // grosor del panel del usuario
+constexpr int kRow = 40;
+}  // namespace
+
+std::wstring Taskbar::clock_text(bool date) const {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t buf[96];
+    if (!date) {
+        const bool h24 = !panel || panel->clock24;
+        if (h24) swprintf(buf, 96, L"%02u:%02u", t.wHour, t.wMinute);
+        else swprintf(buf, 96, L"%u:%02u %ls", (t.wHour + 11) % 12 + 1, t.wMinute, t.wHour < 12 ? L"a. m." : L"p. m.");
+        return buf;
+    }
+    static const wchar_t* kDays[] = {L"domingo", L"lunes", L"martes", L"miércoles", L"jueves", L"viernes", L"sábado"};
+    static const wchar_t* kMonths[] = {L"enero", L"febrero", L"marzo", L"abril", L"mayo", L"junio", L"julio",
+                                       L"agosto", L"septiembre", L"octubre", L"noviembre", L"diciembre"};
+    if (!panel || panel->longdate) {
+        swprintf(buf, 96, L"%ls, %u de %ls de %u", kDays[t.wDayOfWeek % 7], t.wDay, kMonths[(t.wMonth + 11) % 12], t.wYear);
+    } else {
+        swprintf(buf, 96, L"%02u/%02u/%04u", t.wDay, t.wMonth, t.wYear);
+    }
+    return buf;
+}
+
+void Taskbar::build_tasks() {
+    tasks_.clear();
+    std::vector<bool> used(windows.size(), false);
+    auto add_windows = [&](PanelTask& t) {
+        for (size_t i = 0; i < windows.size(); ++i) {
+            if (!used[i] && windows[i].app == t.app && t.app >= 0) {
+                used[i] = true;
+                t.slots.push_back(windows[i].slot);
+                if (t.title.empty()) t.title = windows[i].title;
+            }
+        }
+    };
+    if (panel) {
+        for (int a : panel->pinned) {
+            PanelTask t;
+            t.app = a;
+            t.pinned = true;
+            add_windows(t);
+            if (apps && a >= 0 && size_t(a) < apps->size() && t.slots.empty()) t.title = (*apps)[size_t(a)];
+            tasks_.push_back(std::move(t));
+        }
+    }
+    // Ancla para volver al escritorio normal de KDE.
+    PanelTask sw;
+    sw.is_switch = true;
+    sw.pinned = true;
+    sw.title = L"Escritorio normal";
+    tasks_.push_back(sw);
+    // Ventanas de apps no ancladas (agrupadas por app; sin app conocida, una por ventana).
+    for (size_t i = 0; i < windows.size(); ++i) {
+        if (used[i]) continue;
+        PanelTask t;
+        t.app = windows[i].app;
+        t.title = windows[i].title;
+        if (t.app >= 0) add_windows(t);
+        else {
+            used[i] = true;
+            t.slots.push_back(windows[i].slot);
+        }
+        tasks_.push_back(std::move(t));
+    }
+    for (PanelTask& t : tasks_) {
+        bool any_visible = false;
+        for (uint32_t s : t.slots) {
+            for (const TaskWindow& w : windows) {
+                if (w.slot != s) continue;
+                t.active = t.active || w.focused;
+                any_visible = any_visible || !w.minimized;
+            }
+        }
+        t.all_minimized = !t.slots.empty() && !any_visible;
+    }
+}
+
+void Taskbar::layout_plasma() {
+    panel_ = {kPanelMargin, screen_h - kPanelMargin - kPanelH, screen_w - 2 * kPanelMargin, kPanelH};
+    int x = panel_.x + 4;
+    kickoff_ = {x, panel_.y + 4, 42, 42};
+    x += 46;
+    const bool pager = !panel || panel->pager;
+    if (pager) {
+        pager_[0] = {x, panel_.y + 11, 38, 28};
+        pager_[1] = {x + 40, panel_.y + 11, 38, 28};
+        x += 86;
+    } else {
+        pager_[0] = pager_[1] = Rect{};
+    }
+    task_rects_.clear();
+    for (size_t i = 0; i < tasks_.size(); ++i) {
+        task_rects_.push_back({x, panel_.y + 3, 46, 44});
+        x += 48;
+    }
+    const int right = panel_.x + panel_.w - 4;
+    show_ = (!panel || panel->showdesktop) ? Rect{right - 30, panel_.y + 4, 30, 42} : Rect{right, panel_.y, 0, 0};
+    const int cw = std::max(Canvas::measure(clock_text(false), kFontBold), Canvas::measure(clock_text(true), kFontSmall)) + 28;
+    pclock_ = {show_.x - 4 - cw, panel_.y, cw, kPanelH};
+    clock_ = pclock_;  // los avisos salen encima del reloj
+    const int mh = std::min(600, panel_.y - 24);
+    menu_ = {panel_.x, panel_.y - 8 - mh, 700, mh};
+    search_ = {menu_.x + 262, menu_.y + 14, menu_.w - 278, 38};
+    const int body_top = menu_.y + 70, body_h = menu_.h - 70 - 62;
+    sidebar_ = {menu_.x + 10, body_top, 232, body_h};
+    sections_[0] = {sidebar_.x, body_top + 6, sidebar_.w, kRow};
+    sections_[1] = {sidebar_.x, body_top + 6 + kRow + 4, sidebar_.w, kRow};
+    list_ = {menu_.x + 252, body_top + 6, menu_.w - 252 - 14, ((body_h - 12) / kRow) * kRow};
+    footer_switch_ = {menu_.x + 10, menu_.y + menu_.h - 52, 232, kRow};
+}
+
+Hit Taskbar::hit_plasma(int mx, int my) const {
+    Hit h;
+    if (menu_open && menu_.contains(mx, my)) {
+        h.kind = HitKind::Menu;
+        for (int i = 0; i < 2; ++i) {
+            if (query.empty() && sections_[i].contains(mx, my)) return {HitKind::Section, i};
+        }
+        if (footer_switch_.contains(mx, my)) return {HitKind::Switch, 0};
+        if (list_.contains(mx, my)) {
+            const int idx = (my - list_.y) / kRow + scroll;
+            if (idx >= 0 && idx < int(filtered_.size())) return {HitKind::MenuItem, idx};
+        }
+        return h;
+    }
+    if (kickoff_.contains(mx, my)) return {HitKind::Start, -1};
+    for (int i = 0; i < 2; ++i) {
+        if (pager_[i].w > 0 && pager_[i].contains(mx, my)) return {HitKind::Pager, i};
+    }
+    for (size_t i = 0; i < task_rects_.size(); ++i) {
+        if (task_rects_[i].contains(mx, my)) return {HitKind::Task, int(i)};
+    }
+    if (show_.w > 0 && show_.contains(mx, my)) return {HitKind::ShowDesktop, 0};
+    if (panel_.contains(mx, my)) h.kind = HitKind::Taskbar;
+    return h;
+}
+
+void Taskbar::draw_plasma_panel() {
+    const int ox = panel_.x - kShadow, oy = panel_.y - kShadow;
+    Canvas c(panel_.w + kShadow * 2, panel_.h + kShadow * 2);
+    c.panel(kShadow, kShadow, float(panel_.w), float(panel_.h), 12.0f, kPlasmaPanel);
+    auto L = [&](const Rect& r) { return Rect{r.x - ox, r.y - oy, r.w, r.h}; };
+
+    const Rect k = L(kickoff_);
+    if (menu_open) c.fill(float(k.x), float(k.y), float(k.w), float(k.h), 0x33FFFFFFu, 8.0f);
+    else if (hover.kind == HitKind::Start) c.fill(float(k.x), float(k.y), float(k.w), float(k.h), 0x1FFFFFFFu, 8.0f);
+    if (const Icon* ic = icon_of(panel ? panel->kickoff_icon : -1)) c.icon(*ic, k.x + 5.0f, k.y + 5.0f, 32.0f);
+    else start_logo(c, k.x + k.w * 0.5f, k.y + k.h * 0.5f, 24.0f);
+
+    static const wchar_t* kDesk[] = {L"GTA", L"KDE"};
+    for (int i = 0; i < 2; ++i) {
+        if (pager_[i].w <= 0) continue;
+        const Rect p = L(pager_[i]);
+        const bool hov = hover.kind == HitKind::Pager && hover.index == i;
+        if (i == 0) c.fill(float(p.x), float(p.y), float(p.w), float(p.h), kPlasmaAccent, 4.0f);
+        c.fill(p.x + 1.0f, p.y + 1.0f, p.w - 2.0f, p.h - 2.0f, i == 0 ? 0xFF2C3E55u : (hov ? 0x33FFFFFFu : 0x1AFFFFFFu), 3.0f);
+        c.text(p.x, p.y, p.w, p.h, kDesk[i], i == 0 ? kWhite : kDim, kFontSmall, DT_CENTER | DT_VCENTER);
+    }
+
+    for (size_t i = 0; i < tasks_.size() && i < task_rects_.size(); ++i) {
+        const PanelTask& t = tasks_[i];
+        const Rect r = L(task_rects_[i]);
+        const bool hov = hover.kind == HitKind::Task && hover.index == int(i);
+        if (t.active) c.fill(float(r.x), float(r.y), float(r.w), float(r.h), 0x2EFFFFFFu, 8.0f);
+        else if (hov) c.fill(float(r.x), float(r.y), float(r.w), float(r.h), 0x1AFFFFFFu, 8.0f);
+        const Icon* ic = t.is_switch ? icon_of(panel ? panel->switch_icon : -1) : icon_of(t.app);
+        const std::wstring name = t.title.empty() && apps && t.app >= 0 && size_t(t.app) < apps->size() ? (*apps)[size_t(t.app)] : t.title;
+        app_icon(c, ic, name, r.x + 7.0f, r.y + 5.0f, 32.0f, t.all_minimized ? 0.55f : 1.0f, t.is_switch && !ic ? L"⌂" : nullptr);
+        if (!t.slots.empty()) {
+            const float w = t.active ? 18.0f : 6.0f;
+            c.fill(r.x + (r.w - w) * 0.5f, float(r.y + r.h - 4), w, 3.0f, t.active ? kPlasmaAccent : 0xA6FFFFFFu, 1.5f);
+        }
+    }
+
+    const Rect ck = L(pclock_);
+    c.text(ck.x, ck.y + 6, ck.w, 20, clock_text(false), kWhite, kFontBold, DT_CENTER | DT_VCENTER);
+    c.text(ck.x, ck.y + 26, ck.w, 18, clock_text(true), 0xD9FFFFFFu, kFontSmall, DT_CENTER | DT_VCENTER);
+
+    if (show_.w > 0) {
+        const Rect s = L(show_);
+        if (hover.kind == HitKind::ShowDesktop) c.fill(float(s.x), float(s.y), float(s.w), float(s.h), 0x1FFFFFFFu, 6.0f);
+        c.fill(s.x + 9.0f, s.y + 13.0f, 12.0f, 16.0f, 0xCCFFFFFFu, 2.0f);
+        c.fill(s.x + 10.5f, s.y + 14.5f, 9.0f, 13.0f, kPlasmaPanel | 0xFF000000u, 1.0f);
+    }
+    Layer l = make_layer(ox, oy, panel_.w + kShadow * 2, panel_.h + kShadow * 2, c);
+    publish(kLayerDock, std::move(l));
+}
+
+void Taskbar::draw_plasma_tooltip() {
+    std::wstring text;
+    Rect anchor;
+    if (hover.kind == HitKind::Task && hover.index >= 0 && size_t(hover.index) < tasks_.size()) {
+        const PanelTask& t = tasks_[size_t(hover.index)];
+        text = t.title;
+        if (text.empty() && apps && t.app >= 0 && size_t(t.app) < apps->size()) text = (*apps)[size_t(t.app)];
+        if (t.slots.size() > 1) text += L" (" + std::to_wstring(t.slots.size()) + L" ventanas)";
+        anchor = task_rects_[size_t(hover.index)];
+    } else if (hover.kind == HitKind::Pager && hover.index >= 0 && hover.index < 2) {
+        text = hover.index == 0 ? L"Escritorio GTA" : L"Escritorio normal (KDE)";
+        anchor = pager_[hover.index];
+    } else if (hover.kind == HitKind::ShowDesktop) {
+        text = L"Mostrar escritorio";
+        anchor = show_;
+    }
+    if (text.empty()) {
+        set_visible(kLayerTooltip, false);
+        return;
+    }
+    const int tw = std::min(460, Canvas::measure(text, kFontNormal) + 28), th = 32;
+    const int x = std::clamp(anchor.x + anchor.w / 2 - tw / 2, 8, screen_w - tw - 8);
+    const int y = panel_.y - 10 - th;
+    Canvas c(tw + kShadow * 2, th + kShadow * 2);
+    c.panel(kShadow, kShadow, float(tw), float(th), 8.0f, kPlasmaMenu);
+    c.text(kShadow + 14, kShadow, tw - 28, th, text, kWhite, kFontNormal, DT_VCENTER | DT_CENTER | DT_END_ELLIPSIS);
+    Layer l = make_layer(x - kShadow, y - kShadow, tw + kShadow * 2, th + kShadow * 2, c);
+    publish(kLayerTooltip, std::move(l));
+}
+
+void Taskbar::draw_kickoff() {
+    const int ox = menu_.x - kShadow, oy = menu_.y - kShadow;
+    Canvas c(menu_.w + kShadow * 2, menu_.h + kShadow * 2);
+    auto L = [&](const Rect& r) { return Rect{r.x - ox, r.y - oy, r.w, r.h}; };
+    const int mx = kShadow, my = kShadow;
+    c.panel(float(mx), float(my), float(menu_.w), float(menu_.h), 12.0f, kPlasmaMenu);
+
+    // Cabecera: foto y nombre del usuario + buscador.
+    const std::wstring user = panel && !panel->user.empty() ? panel->user : L"Usuario";
+    if (const Icon* face = icon_of(panel ? panel->face_icon : -1)) c.icon(*face, mx + 14.0f, my + 13.0f, 42.0f, 1.0f, 21.0f);
+    else app_icon(c, nullptr, user, mx + 14.0f, my + 13.0f, 42.0f);
+    c.text(mx + 66, my + 14, 186, 40, user, kWhite, kFontBig, DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+    const Rect s = L(search_);
+    c.fill(float(s.x), float(s.y), float(s.w), float(s.h), query.empty() ? 0x33FFFFFFu : kPlasmaAccent, 6.0f);
+    c.fill(s.x + 1.0f, s.y + 1.0f, s.w - 2.0f, s.h - 2.0f, 0xFF1A1A1Cu, 5.0f);
+    c.fill(s.x + 12.0f, s.y + 11.0f, 13.0f, 13.0f, 0xCCFFFFFFu, 6.5f);
+    c.fill(s.x + 14.0f, s.y + 13.0f, 9.0f, 9.0f, 0xFF1A1A1Cu, 4.5f);
+    c.fill(s.x + 22.0f, s.y + 23.0f, 6.0f, 2.5f, 0xCCFFFFFFu, 1.2f);
+    if (query.empty()) c.text(s.x + 36, s.y, s.w - 46, s.h, L"Buscar…", 0x80FFFFFFu, kFontNormal, DT_VCENTER | DT_LEFT);
+    else c.text(s.x + 36, s.y, s.w - 46, s.h, query + L"|", kWhite, kFontNormal, DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+    c.fill(float(mx), float(my + 66), float(menu_.w), 1.0f, 0x1FFFFFFFu);
+
+    // Barra lateral (como Kickoff): Favoritos / Todas las aplicaciones.
+    static const wchar_t* kSections[] = {L"Favoritos", L"Todas las aplicaciones"};
+    for (int i = 0; i < 2; ++i) {
+        const Rect r = L(sections_[i]);
+        const bool sel = query.empty() && section == i;
+        const bool hov = hover.kind == HitKind::Section && hover.index == i;
+        if (sel) c.fill(float(r.x), float(r.y), float(r.w), float(r.h), 0x26FFFFFFu, 6.0f);
+        else if (hov) c.fill(float(r.x), float(r.y), float(r.w), float(r.h), 0x14FFFFFFu, 6.0f);
+        if (i == 0) {  // estrella sencilla
+            c.fill(r.x + 14.0f, r.y + 13.0f, 14.0f, 14.0f, query.empty() && sel ? kPlasmaAccent : 0xCCFFFFFFu, 3.0f);
+        } else {       // cuadrícula
+            for (int q = 0; q < 4; ++q) c.fill(r.x + 14.0f + (q % 2) * 8.0f, r.y + 13.0f + (q / 2) * 8.0f, 6.0f, 6.0f, 0xCCFFFFFFu, 1.5f);
+        }
+        c.text(r.x + 40, r.y, r.w - 48, r.h, kSections[i], query.empty() ? kWhite : kDim, kFontNormal, DT_VCENTER | DT_LEFT);
+    }
+    c.fill(float(sidebar_.x - ox + sidebar_.w + 4), float(sidebar_.y - oy), 1.0f, float(sidebar_.h), 0x1FFFFFFFu);
+
+    // Lista de aplicaciones.
+    const Rect lr = L(list_);
+    const int rows = visible_rows();
+    for (int r = 0; r < rows; ++r) {
+        const int idx = scroll + r;
+        if (idx >= int(filtered_.size())) break;
+        const int app = filtered_[idx];
+        const std::wstring name = app < 0 ? std::wstring(L"Terminal") : (*apps)[size_t(app)];
+        const int y = lr.y + r * kRow;
+        const bool hov = hover.kind == HitKind::MenuItem && hover.index == idx;
+        const bool sel = idx == selected && !query.empty();
+        if (hov) c.fill(float(lr.x), float(y), float(lr.w), kRow - 2.0f, 0x1FFFFFFFu, 6.0f);
+        else if (sel) c.fill(float(lr.x), float(y), float(lr.w), kRow - 2.0f, 0x330C8EFFu, 6.0f);
+        app_icon(c, app < 0 ? nullptr : icon_of(app), name, lr.x + 8.0f, y + 4.0f, 30.0f, 1.0f, app < 0 ? L">_" : nullptr);
+        c.text(lr.x + 48, y, lr.w - 56, kRow - 2, name, kWhite, kFontNormal, DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS);
+    }
+    if (filtered_.empty()) {
+        c.text(lr.x, lr.y + 20, lr.w, 30, query.empty() && section == 0 ? L"No hay favoritos" : L"Sin resultados", kDim,
+               kFontNormal, DT_VCENTER | DT_CENTER);
+    }
+    const int total = int(filtered_.size());
+    if (total > rows) {
+        const float track = float(rows * kRow);
+        const float th = std::max(28.0f, track * rows / total);
+        const float ty = lr.y + (track - th) * scroll / float(std::max(1, total - rows));
+        c.fill(float(lr.x + lr.w + 4), ty, 4.0f, th, 0x59FFFFFFu, 2.0f);
+    }
+
+    // Pie: volver al escritorio normal.
+    c.fill(float(mx), float(my + menu_.h - 62), float(menu_.w), 1.0f, 0x1FFFFFFFu);
+    const Rect f = L(footer_switch_);
+    if (hover.kind == HitKind::Switch) c.fill(float(f.x), float(f.y), float(f.w), float(f.h), 0x1FFFFFFFu, 6.0f);
+    if (const Icon* ic = icon_of(panel ? panel->switch_icon : -1)) c.icon(*ic, f.x + 10.0f, f.y + 8.0f, 24.0f);
+    c.text(f.x + 42, f.y, f.w - 50, f.h, L"Escritorio normal", kWhite, kFontNormal, DT_VCENTER | DT_LEFT);
+
+    Layer l = make_layer(ox, oy, menu_.w + kShadow * 2, menu_.h + kShadow * 2, c);
+    publish(kLayerMenu, std::move(l));
 }
 
 }  // namespace ui

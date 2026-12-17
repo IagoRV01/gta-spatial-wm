@@ -96,9 +96,9 @@ void SpatialManager::notify(const char* fmt, ...) {
     trim_utf8(buf);
     log_line("Aviso: %s", buf);
     if (!config().notifications) return;
-    if (desktop_) {
-        // En modo escritorio el feed de GTA está oculto (saldría todo de golpe al volver):
-        // en el 3D el aviso sale en la barra de tareas.
+    if (desktop_ || config().desktop_session) {
+        // En modo escritorio (y en el escritorio GTA) el feed de GTA está oculto: el aviso sale
+        // en la barra de tareas.
         if (!flat_) ui_bar_.toast(buf, GetTickCount64());
         return;
     }
@@ -250,7 +250,9 @@ void SpatialManager::apply_samples(const SlotSample* samples) {
             last_active_ = static_cast<int>(i);
         }
         p.mapped = s.state == kSlotMapped;
+        const bool was_max = p.maximized;
         p.maximized = (s.flags & kSlotFlagMaximized) != 0;
+        if (was_max != p.maximized && p.placed) p.rescale_pending = true;
         p.app_index = s.app_index < kMaxApps ? int(s.app_index) : -1;
         if (s.move_serial != p.move_serial) {
             p.move_serial = s.move_serial;
@@ -267,6 +269,12 @@ void SpatialManager::apply_samples(const SlotSample* samples) {
         if (s.meta_ok) {
             std::memcpy(p.title, s.title, sizeof(p.title));
             if (s.width > 0 && s.height > 0) {
+                // Al maximizar/restaurar el tamaño físico sigue a los píxeles (más grande, no
+                // solo más resolución), como en un escritorio.
+                if (p.rescale_pending && p.pixel_width > 0 && s.width != p.pixel_width) {
+                    p.width_m = std::clamp(p.width_m * float(s.width) / float(p.pixel_width), 0.25f, 25.0f);
+                    p.rescale_pending = false;
+                }
                 p.pixel_width = s.width;
                 p.pixel_height = s.height;
             }
@@ -297,6 +305,7 @@ void SpatialManager::on_slot_closed(uint32_t index) {
         wm_slot_ = -1;
     }
     if (drag3d_slot_ == i) drag3d_slot_ = -1;
+    if (rs_slot_ == i) rs_slot_ = -1;
     if (desktop_ && flat_) {
         // El escritorio plano sigue abierto aunque no queden ventanas.
         if (input_bridge::key_target() == index) desk_focus(top_visible(i));
@@ -554,6 +563,10 @@ void SpatialManager::exit_desktop(bool announce) {
         save_placement(uint32_t(drag3d_slot_));
         drag3d_slot_ = -1;
     }
+    if (rs_slot_ >= 0) {
+        save_placement(uint32_t(rs_slot_));
+        rs_slot_ = -1;
+    }
     input_bridge::set_key_target(kNoSlot);
     ipc.push(kEvFocus, kNoSlot, 0, 0, 0, 0, 0);
     desktop_ = false;
@@ -630,12 +643,17 @@ void SpatialManager::handle_desktop() {
         for (uint32_t i = 0; i < kMaxSlots; ++i) {
             PanelState& p = panels_[i];
             if (!p.want_move && p.want_resize_edges == 0) continue;
-            if (drag3d_slot_ < 0 && p.want_move && (held & 1u) && button_slot_[0] == int(i)) start_drag3d(int(i), aspect);
+            const bool held_here = (held & 1u) && button_slot_[0] == int(i);
+            if (drag3d_slot_ < 0 && rs_slot_ < 0 && held_here) {
+                if (p.want_resize_edges != 0) start_resize3d(int(i), p.want_resize_edges, aspect);
+                else if (p.want_move) start_drag3d(int(i), aspect);
+            }
             p.want_move = false;
             p.want_resize_edges = 0;
         }
-        if (drag3d_slot_ >= 0) {
-            update_drag3d(aspect, held);
+        if (drag3d_slot_ >= 0 || rs_slot_ >= 0) {
+            if (drag3d_slot_ >= 0) update_drag3d(aspect, held);
+            else update_resize3d(aspect, held);
             buttons_ = held;
             input_bridge::take_raw_presses();
             return;
@@ -673,6 +691,15 @@ void SpatialManager::handle_desktop() {
                 start_drag3d(target_.slot, aspect);  // Alt+arrastrar mueve la ventana por el mundo
                 return;
             }
+            if (b == 1 && input_bridge::alt_held() && (mask & 2u)) {
+                // Alt+clic derecho y arrastrar: redimensiona desde el borde/esquina más cercano (como KWin).
+                const float u = target_.u, v = target_.v;
+                uint32_t edges = (u < 1.0f / 3.0f ? kEdgeLeft : (u > 2.0f / 3.0f ? kEdgeRight : 0u)) |
+                                 (v < 1.0f / 3.0f ? kEdgeTop : (v > 2.0f / 3.0f ? kEdgeBottom : 0u));
+                if (edges == 0) edges = kEdgeRight | kEdgeBottom;
+                start_resize3d(target_.slot, edges, aspect, 2u);
+                return;
+            }
             const uint32_t s = uint32_t(target_.slot);
             ipc.push(kEvPointerButton, s, 0, 0, code, 1, 0);
             button_slot_[b] = target_.slot;
@@ -706,7 +733,7 @@ void SpatialManager::handle_desktop() {
         if (steps != 0) {
             if (ui_bar_.menu_open && ui_hit.kind != ui::HitKind::None) {
                 ui_bar_.scroll += steps;
-                ui_bar_.selected = std::clamp(ui_bar_.selected + steps * ui::Taskbar::kCols, 0, 100000);
+                ui_bar_.selected = std::clamp(ui_bar_.selected + steps * ui_bar_.columns(), 0, 100000);
             } else if (target_.slot >= 0) {
                 ipc.push(kEvPointerAxis, uint32_t(target_.slot), 0, 0, 0, 0, float(steps));
             }
@@ -781,6 +808,151 @@ void SpatialManager::update_drag3d(float aspect, uint32_t held) {
     }
 }
 
+void SpatialManager::start_resize3d(int slot, uint32_t edges, float aspect, uint32_t button_mask) {
+    PanelState& p = panels_[slot];
+    if (!p.active || !p.basis_valid || p.pixel_width == 0 || p.maximized) return;
+    const Vec3 dir = screen_ray(camera_, cursor_x_, cursor_y_, aspect);
+    rs_basis_ = p.basis;
+    float t = 0, u = 0, v = 0;
+    if (!ray_panel(camera_.pos, dir, rs_basis_, true, t, u, v)) return;
+    rs_slot_ = slot;
+    rs_edges_ = edges;
+    rs_mask_ = button_mask;
+    rs_pw_ = p.pixel_width;
+    rs_ph_ = p.pixel_height;
+    rs_mpp_ = p.width_m / float(p.pixel_width);
+    rs_gx_ = (u - 0.5f) * rs_basis_.width_m;
+    rs_gy_ = (0.5f - v) * rs_basis_.height_m;
+    rs_req_w_ = int(rs_pw_);
+    rs_req_h_ = int(rs_ph_);
+    rs_last_ms_ = 0;
+    rs_reanchor_ = p.anchored;
+    if (p.anchored) {
+        p.pos = p.basis.center;
+        yaw_pitch_from_direction(p.basis.normal, p.yaw_deg, p.pitch_deg);
+        p.anchored = false;
+        p.anchor_entity = 0;
+    }
+    IpcClient& ipc = IpcClient::instance();
+    if (motion_slot_ >= 0) ipc.push(kEvPointerLeave, uint32_t(motion_slot_), 0, 0, 0, 0, 0);
+    motion_slot_ = -1;
+    for (int& b : button_slot_) {
+        if (b == slot) b = -1;
+    }
+    drag_slot_ = -1;
+    focus_3d(slot);
+}
+
+// Redimensionar arrastrando un borde: el cursor se proyecta sobre el plano de la ventana, el
+// tamaño en píxeles cambia (xdg configure) y el físico lo sigue; el borde opuesto no se mueve.
+void SpatialManager::update_resize3d(float aspect, uint32_t held) {
+    const int s = rs_slot_;
+    PanelState& p = panels_[s];
+    if (!p.active) {
+        rs_slot_ = -1;
+        return;
+    }
+    const Vec3 dir = screen_ray(camera_, cursor_x_, cursor_y_, aspect);
+    float t = 0, u = 0, v = 0;
+    PanelBasis big = rs_basis_;
+    big.width_m *= 20.0f;  // plano "infinito" para no perder el cursor fuera de la ventana
+    big.height_m *= 20.0f;
+    if (ray_panel(camera_.pos, dir, big, true, t, u, v)) {
+        const float gx = (u - 0.5f) * big.width_m, gy = (0.5f - v) * big.height_m;
+        const float dx = (gx - rs_gx_) / rs_mpp_, dy = (gy - rs_gy_) / rs_mpp_;
+        float nw = float(rs_pw_), nh = float(rs_ph_);
+        if (rs_edges_ & kEdgeRight) nw += dx;
+        else if (rs_edges_ & kEdgeLeft) nw -= dx;
+        if (rs_edges_ & kEdgeBottom) nh -= dy;
+        else if (rs_edges_ & kEdgeTop) nh += dy;
+        const int w = std::clamp(int(std::lround(nw)), 320, int(kMaxWidth));
+        const int h = std::clamp(int(std::lround(nh)), 200, int(kMaxHeight));
+        const uint64_t now = GetTickCount64();
+        if ((w != rs_req_w_ || h != rs_req_h_) && (now - rs_last_ms_ >= 50 || !(held & rs_mask_))) {
+            IpcClient::instance().push(kEvResize, uint32_t(s), 0, 0, uint32_t(w), h, 0);
+            rs_req_w_ = w;
+            rs_req_h_ = h;
+            rs_last_ms_ = now;
+        }
+    }
+    // Tamaño físico = píxeles reales de la ventana × densidad inicial; borde opuesto fijo.
+    p.width_m = std::clamp(rs_mpp_ * float(p.pixel_width), 0.25f, 25.0f);
+    const float w_m = p.width_m, h_m = rs_mpp_ * float(p.pixel_height);
+    const float W0 = rs_basis_.width_m, H0 = rs_basis_.height_m;
+    const float cx = (rs_edges_ & kEdgeLeft) ? (W0 * 0.5f - w_m * 0.5f) : (-W0 * 0.5f + w_m * 0.5f);
+    const float cy = (rs_edges_ & kEdgeTop) ? (-H0 * 0.5f + h_m * 0.5f) : (H0 * 0.5f - h_m * 0.5f);
+    p.pos = rs_basis_.center + rs_basis_.right * cx + rs_basis_.up * cy;
+    compute_basis(uint32_t(s));
+    target_ = Hit{};
+    if (!(held & rs_mask_)) {
+        rs_slot_ = -1;
+        if (rs_reanchor_) toggle_anchor(uint32_t(s));
+        else save_placement(uint32_t(s));
+    }
+}
+
+// Escritorio GTA: sin HUD de GTA (la barra de tareas lo sustituye) y sin coches de NPCs.
+void SpatialManager::world_tick() {
+    const Config& cfg = config();
+    if (!cfg.desktop_session && cfg.traffic) return;
+    if (cfg.desktop_session && cfg.hide_hud) {
+        nat::hide_hud_and_radar_this_frame();
+        nat::thefeed_hide_this_frame();
+    }
+    if (!cfg.traffic) {
+        nat::set_vehicle_density_multiplier_this_frame(0.0f);
+        nat::set_random_vehicle_density_multiplier_this_frame(0.0f);
+        nat::set_parked_vehicle_density_multiplier_this_frame(0.0f);
+        nat::set_disable_random_trains_this_frame(true);
+        const uint64_t now = GetTickCount64();
+        if (now - last_clear_ms_ >= 10000 && ped_ != 0) {
+            // Cada 10 s se retiran los coches que ya existían (no el del jugador).
+            last_clear_ms_ = now;
+            nat::set_random_boats(false);
+            nat::set_garbage_trucks(false);
+            const Vec3 pos = v3(nat::get_entity_coords(ped_, true));
+            if (!in_vehicle_) nat::clear_area_of_vehicles(pos.x, pos.y, pos.z, 1500.0f);
+        }
+    }
+    if (cfg.desktop_session) nat::set_max_wanted_level(0);
+}
+
+// Panel de Plasma del usuario (/dev/shm/gta_wayland_panel, del compositor).
+void SpatialManager::read_panel() {
+    if (app_gen_ == 0) return;
+    FILE* f = std::fopen("Z:\\dev\\shm\\gta_wayland_panel", "rb");
+    if (!f) return;
+    ui::PanelInfo info;
+    uint32_t gen = 0;
+    char line[2048];
+    while (std::fgets(line, sizeof(line), f)) {
+        char* eq = std::strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        char* val = eq + 1;
+        val[std::strcspn(val, "\r\n")] = '\0';
+        const std::string key = line;
+        if (key == "generation") gen = uint32_t(std::strtoul(val, nullptr, 10));
+        else if (key == "kickoff_icon") info.kickoff_icon = std::atoi(val);
+        else if (key == "switch_icon") info.switch_icon = std::atoi(val);
+        else if (key == "face_icon") info.face_icon = std::atoi(val);
+        else if (key == "user") info.user = ui::widen(val);
+        else if (key == "showdesktop") info.showdesktop = std::atoi(val) != 0;
+        else if (key == "pager") info.pager = std::atoi(val) != 0;
+        else if (key == "clock24") info.clock24 = std::atoi(val) != 0;
+        else if (key == "longdate") info.longdate = std::atoi(val) != 0;
+        else if (key == "pinned") {
+            for (char* tok = std::strtok(val, ";"); tok; tok = std::strtok(nullptr, ";")) info.pinned.push_back(std::atoi(tok));
+        }
+    }
+    std::fclose(f);
+    if (gen != app_gen_) return;  // aún de otra generación
+    info.valid = true;
+    panel_info_ = std::move(info);
+    panel_gen_ = app_gen_;
+    log_line("Panel de Plasma: %u apps ancladas", unsigned(panel_info_.pinned.size()));
+}
+
 void SpatialManager::focus_3d(int slot) {
     const uint32_t value = slot >= 0 ? uint32_t(slot) : input_bridge::kKeySink;
     if (input_bridge::key_target() != value) {
@@ -839,9 +1011,9 @@ void SpatialManager::handle_menu_keys() {
         } else if (c == 0x08) {
             if (!ui_bar_.query.empty()) ui_bar_.query.pop_back();
         } else if (c == input_bridge::kTextUp) {
-            ui_bar_.selected = std::max(0, ui_bar_.selected - ui::Taskbar::kCols);
+            ui_bar_.selected = std::max(0, ui_bar_.selected - ui_bar_.columns());
         } else if (c == input_bridge::kTextDown) {
-            ui_bar_.selected += ui::Taskbar::kCols;
+            ui_bar_.selected += ui_bar_.columns();
         } else if (c == input_bridge::kTextLeft) {
             ui_bar_.selected = std::max(0, ui_bar_.selected - 1);
         } else if (c == input_bridge::kTextRight) {
@@ -901,10 +1073,88 @@ void SpatialManager::ui_click(const ui::Hit& hit, int button) {
             }
             return;
         }
+        case ui::HitKind::Task:
+            if (ui_bar_.menu_open) close_menu();
+            task_click(hit.index, button);
+            return;
+        case ui::HitKind::Pager:
+            if (button == 0 && hit.index == 1) switch_to_normal();
+            return;
+        case ui::HitKind::ShowDesktop:
+            if (button == 0) toggle_show_desktop();
+            return;
+        case ui::HitKind::Section:
+            if (button == 0) ui_bar_.section = hit.index;
+            return;
+        case ui::HitKind::Switch:
+            if (button == 0) switch_to_normal();
+            return;
         default:
             if (ui_bar_.menu_open && hit.kind == ui::HitKind::Taskbar) close_menu();
             return;
     }
+}
+
+void SpatialManager::switch_to_normal() {
+    close_menu();
+    if (desktop_) exit_desktop(false);
+    IpcClient::instance().push(kEvSpawn, kNoSlot, 0, 0, kSpawnSwitchDesktop, 0, 0);
+    log_line("Cambio al escritorio normal");
+}
+
+void SpatialManager::toggle_show_desktop() {
+    uint32_t visible = 0;
+    for (uint32_t i = 0; i < kMaxSlots; ++i) {
+        const PanelState& p = panels_[i];
+        if (p.active && p.mapped && !p.minimized) visible |= 1u << i;
+    }
+    if (visible) {
+        for (uint32_t i = 0; i < kMaxSlots; ++i) {
+            if (visible & (1u << i)) panels_[i].minimized = true;
+        }
+        show_desktop_mask_ = visible;
+        focus_3d(-1);
+    } else {
+        for (uint32_t i = 0; i < kMaxSlots; ++i) {
+            if ((show_desktop_mask_ & (1u << i)) && panels_[i].active) panels_[i].minimized = false;
+        }
+        show_desktop_mask_ = 0;
+    }
+}
+
+void SpatialManager::task_click(int index, int button) {
+    const auto& tasks = ui_bar_.tasks();
+    if (index < 0 || size_t(index) >= tasks.size()) return;
+    const ui::PanelTask t = tasks[size_t(index)];
+    IpcClient& ipc = IpcClient::instance();
+    if (t.is_switch) {
+        if (button == 0) switch_to_normal();
+        return;
+    }
+    if (button == 2) {  // central: cerrar la ventana de la app
+        if (!t.slots.empty()) ipc.push(kEvClose, t.slots.front(), 0, 0, 0, 0, 0);
+        return;
+    }
+    if (button != 0) return;
+    if (t.slots.empty()) {
+        if (t.app >= 0 && size_t(t.app) < app_names_.size()) {
+            ipc.push(kEvSpawn, app_gen_, 0, 0, kSpawnApp, t.app, 0);
+            char name[128];
+            WideCharToMultiByte(CP_UTF8, 0, app_names_[size_t(t.app)].c_str(), -1, name, sizeof(name), nullptr, nullptr);
+            notify("Abriendo %s…", name);
+        }
+        return;
+    }
+    if (t.active && !t.all_minimized) {  // la activa: minimizar sus ventanas (como en Plasma)
+        for (uint32_t s : t.slots) panels_[s].minimized = true;
+        if (target_.slot >= 0 && panels_[target_.slot].minimized) target_ = Hit{};
+        focus_3d(-1);
+        return;
+    }
+    for (uint32_t s : t.slots) panels_[s].minimized = false;
+    const uint32_t first = t.slots.front();
+    if (!in_view(first)) place_in_front(first);
+    focus_3d(int(first));
 }
 
 void SpatialManager::read_apps() {
@@ -944,7 +1194,7 @@ void SpatialManager::read_icons() {
     uint32_t head[4] = {};
     std::vector<ui::Icon> icons;
     bool ok = std::fread(head, sizeof(head), 1, f) == 1 && std::memcmp(head, "GTIC", 4) == 0 && head[1] == app_gen_ &&
-              head[3] == uint32_t(ui::kIconSize) && head[2] <= kMaxApps;
+              head[3] == uint32_t(ui::kIconSize) && head[2] <= kMaxApps + 8;
     if (ok) {
         std::vector<uint8_t> flags(head[2]);
         ok = head[2] == 0 || std::fread(flags.data(), 1, flags.size(), f) == flags.size();
@@ -966,7 +1216,11 @@ void SpatialManager::read_icons() {
 }
 
 void SpatialManager::update_taskbar() {
-    ui_bar_.shown = desktop_ && !flat_ && ready_;
+    const Config& cfg = config();
+    ui_bar_.shown = ready_ && !flat_ && (desktop_ || cfg.desktop_session);
+    ui_bar_.plasma = cfg.taskbar_plasma;
+    ui_bar_.panel = &panel_info_;
+    if (!desktop_) ui_bar_.hover = ui::Hit{};  // sin cursor no hay nada bajo el ratón
     ui_bar_.screen_w = int(screen_w());
     ui_bar_.screen_h = int(screen_h());
     if (ui_bar_.shown) {
@@ -976,6 +1230,7 @@ void SpatialManager::update_taskbar() {
             read_apps();
         }
         if (icons_gen_ != app_gen_) read_icons();
+        if (panel_gen_ != app_gen_) read_panel();
         ui_bar_.apps = &app_names_;
         ui_bar_.icons = &app_icons_;
         ui_bar_.apps_generation = app_gen_ ^ (icons_gen_ << 16);
@@ -1196,6 +1451,7 @@ void SpatialManager::tick() {
         else handle_desktop();
     }
 
+    world_tick();
     update_taskbar();
     publish_snapshot();
 }

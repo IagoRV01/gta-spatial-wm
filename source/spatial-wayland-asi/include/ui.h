@@ -38,10 +38,37 @@ struct TaskWindow {
     bool minimized = false;
 };
 
-enum class HitKind { None, Start, Window, MenuItem, Menu, Taskbar };
+// Panel de KDE Plasma del usuario (lo publica el compositor en /dev/shm/gta_wayland_panel).
+struct PanelInfo {
+    bool valid = false;
+    int kickoff_icon = -1;  // índices en el vector de iconos (detrás de los de las apps)
+    int switch_icon = -1;
+    int face_icon = -1;
+    bool showdesktop = true;
+    bool pager = true;
+    bool clock24 = true;
+    bool longdate = true;
+    std::vector<int> pinned;  // apps ancladas (índices del catálogo)
+    std::wstring user;
+};
+
+// Entrada del gestor de tareas estilo Plasma: app anclada y/o sus ventanas abiertas.
+struct PanelTask {
+    int app = -1;
+    std::vector<uint32_t> slots;  // ventanas de esa app
+    bool pinned = false;
+    bool is_switch = false;       // "Escritorio normal"
+    bool active = false;
+    bool all_minimized = false;
+    std::wstring title;
+};
+
+enum class HitKind { None, Start, Window, MenuItem, Menu, Taskbar, Task, Pager, ShowDesktop, Section, Switch };
 struct Hit {
     HitKind kind = HitKind::None;
-    int index = -1;  // slot (Window) o índice en la lista filtrada (MenuItem; -1 en la lista = Terminal)
+    // Window: slot. MenuItem: índice en la lista filtrada. Task: índice en tasks(). Pager y
+    // Section: índice (0, 1...).
+    int index = -1;
 };
 
 class Taskbar {
@@ -58,8 +85,15 @@ public:
     const std::vector<Icon>* icons = nullptr;  // mismo índice que apps
     uint32_t apps_generation = 0;
     Hit hover;
+    // Estilo Plasma (escritorio GTA): copia del panel del usuario en vez del dock.
+    bool plasma = false;
+    const PanelInfo* panel = nullptr;
+    int section = 0;  // menú: 0 = Favoritos, 1 = Todas las aplicaciones
 
     static constexpr int kCols = 6;
+    const std::vector<PanelTask>& tasks() const { return tasks_; }
+    // Filas visibles de la lista del menú estilo Kickoff (para el desplazamiento con teclado).
+    int columns() const { return plasma ? 1 : kCols; }
 
     void update();
     Hit hit(int mx, int my) const;
@@ -80,15 +114,31 @@ private:
     void draw_menu();
     void draw_toast();
     void draw_tooltip();
+    // Estilo Plasma
+    void layout_plasma();
+    void build_tasks();
+    Hit hit_plasma(int mx, int my) const;
+    void draw_plasma_panel();
+    void draw_kickoff();
+    void draw_plasma_tooltip();
+    std::wstring clock_text(bool date) const;
     uint64_t state_hash() const;
     const Icon* icon_of(int app) const;
 
     Rect dock_, start_, clock_, menu_, grid_;
     std::vector<Rect> items_;  // botones de ventana (mismo orden que windows)
+    // Estilo Plasma
+    Rect panel_, kickoff_, show_, pclock_, search_, list_, sidebar_, footer_switch_;
+    Rect pager_[2];
+    Rect sections_[2];
+    std::vector<Rect> task_rects_;
+    std::vector<PanelTask> tasks_;
     std::vector<int> filtered_;
     std::wstring last_query_;
     size_t last_app_count_ = 0;
     uint32_t last_generation_ = 0;
+    int last_section_ = -1;
+    bool last_plasma_ = false;
     uint64_t last_hash_ = 0;
     bool published_ = false;
     std::wstring toast_text_;

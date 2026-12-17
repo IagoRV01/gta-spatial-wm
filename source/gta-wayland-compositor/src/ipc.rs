@@ -103,6 +103,8 @@ pub const EV_POINTER_LEAVE: u32 = 9;
 pub const SPAWN_TERMINAL: u32 = 0;
 /// EV_SPAWN con code = SPAWN_APP: value = índice en el catálogo, slot = su generación (seq).
 pub const SPAWN_APP: u32 = 1;
+/// EV_SPAWN con code = SPAWN_SWITCH_DESKTOP: ir al escritorio normal (minimizar GTA).
+pub const SPAWN_SWITCH_DESKTOP: u32 = 2;
 
 pub const KEY_SCANCODE_MASK: u32 = 0xFF;
 pub const KEY_EXTENDED_FLAG: u32 = 0x100;

@@ -144,6 +144,14 @@ void load_config(HMODULE module) {
         c.desktop_flat = style[0] == 'f' || style[0] == 'F' || style[0] == 'p' || style[0] == 'P';
         c.hide_hud = GetPrivateProfileIntA("Desktop", "HideHud", 1, ini) != 0;
         c.occlusion = GetPrivateProfileIntA("World", "Occlusion", 1, ini) != 0;
+        char marker[MAX_PATH + 32];
+        std::snprintf(marker, sizeof(marker), "%sSpatialWayland.escritorio", path);
+        c.desktop_session = GetFileAttributesA(marker) != INVALID_FILE_ATTRIBUTES ||
+                            GetPrivateProfileIntA("Desktop", "Session", 0, ini) != 0;
+        char bar[16] = {};
+        GetPrivateProfileStringA("Desktop", "Taskbar", c.desktop_session ? "plasma" : "dock", bar, sizeof(bar), ini);
+        c.taskbar_plasma = bar[0] == 'p' || bar[0] == 'P';
+        c.traffic = GetPrivateProfileIntA("World", "Traffic", c.desktop_session ? 0 : 1, ini) != 0;
         c.bezel = GetPrivateProfileIntA("World", "Bezel", 1, ini) != 0;
         GetPrivateProfileStringA("Desktop", "Wallpaper", "auto", c.wallpaper, sizeof(c.wallpaper), ini);
         if (char* semi = std::strchr(c.wallpaper, ';')) *semi = '\0';
@@ -155,9 +163,10 @@ void load_config(HMODULE module) {
     g_config = c;
 
     log_line("SpatialWayland cargado. ini=%s latency=%d sens=%.2f width=%.2fm dist=%.2fm teclas=0x%02X/0x%02X/0x%02X/0x%02X "
-             "escritorio=%s fondo=%s",
+             "escritorio=%s fondo=%s sesion=%d barra=%s trafico=%d",
              ini, c.camera_latency_frames, c.mouse_sensitivity, c.default_width_m, c.spawn_distance_m, c.key_desktop,
-             c.key_summon, c.key_scale, c.key_anchor, c.desktop_flat ? "plano" : "3d", c.wallpaper);
+             c.key_summon, c.key_scale, c.key_anchor, c.desktop_flat ? "plano" : "3d", c.wallpaper, c.desktop_session ? 1 : 0,
+             c.taskbar_plasma ? "plasma" : "dock", c.traffic ? 1 : 0);
 }
 
 void log_line(const char* fmt, ...) {

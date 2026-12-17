@@ -35,6 +35,11 @@ struct Config {
     // Bezel=1 — marco oscuro alrededor de cada ventana, como una pantalla o cartel del juego.
     bool occlusion = true;
     bool bezel = true;
+    // Escritorio GTA (lo lanza gta-escritorio, que deja SpatialWayland.escritorio junto al .asi):
+    // barra de tareas siempre visible, sin HUD de GTA y, por defecto, sin coches de NPCs.
+    bool desktop_session = false;
+    bool taskbar_plasma = false;  // [Desktop] Taskbar=plasma (copia del panel de KDE) | dock
+    bool traffic = true;          // [World] Traffic=0: sin coches de NPCs
     // Wallpaper=auto (fondo de KDE Plasma de la pantalla principal), none (degradado) o una
     // ruta de imagen PNG/JPEG/BMP (Windows o Z:\ruta\linux).
     char wallpaper[MAX_PATH] = "auto";

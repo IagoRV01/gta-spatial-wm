@@ -363,7 +363,39 @@ impl GtaWm {
             let names: Vec<String> = apps.iter().map(|a| a.name.clone()).collect();
             self.apps_generation = self.ipc.write_app_table(&names);
             info!(count = apps.len(), "catálogo de aplicaciones publicado");
-            crate::icons::write_file(self.apps_generation, &apps);
+            // Panel de Plasma del usuario: icono de Kickoff y "escritorio normal" van detrás de
+            // los iconos de las apps en el archivo de iconos.
+            let panel = crate::panel::read_plasma();
+            let mut extras = Vec::new();
+            let kickoff = panel.kickoff_icon.clone().map(|k| {
+                extras.push(crate::panel::kickoff_path(&panel).map(|p| p.display().to_string()).unwrap_or(k));
+                apps.len()
+            });
+            let switch_index = apps.len() + extras.len();
+            extras.push("user-desktop".to_string());
+            // Foto del usuario (cabecera del menú de aplicaciones, como Kickoff).
+            let home = std::env::var("HOME").unwrap_or_default();
+            let user = std::env::var("USER").unwrap_or_default();
+            let face = [format!("{home}/.face.icon"), format!("{home}/.face"), format!("/var/lib/AccountsService/icons/{user}")]
+                .into_iter()
+                .find(|p| std::path::Path::new(p).is_file())
+                .map(|p| {
+                    extras.push(p);
+                    apps.len() + extras.len() - 1
+                });
+            crate::icons::write_file(self.apps_generation, &apps, &extras);
+            // Nombre a mostrar (campo GECOS de /etc/passwd), como en la cabecera de Kickoff.
+            let display = std::fs::read_to_string("/etc/passwd")
+                .ok()
+                .and_then(|t| {
+                    t.lines()
+                        .find(|l| l.starts_with(&format!("{user}:")))
+                        .and_then(|l| l.split(':').nth(4))
+                        .map(|g| g.split(',').next().unwrap_or("").to_string())
+                })
+                .filter(|g| !g.is_empty())
+                .unwrap_or_else(|| user.clone());
+            crate::panel::write_file(self.apps_generation, &panel, &apps, kickoff, switch_index, face, &display);
             self.apps = apps;
             for i in 0..MAX_SLOTS {
                 self.refresh_slot_meta(i);
@@ -380,6 +412,23 @@ impl GtaWm {
         match usize::try_from(index).ok().and_then(|i| self.apps.get(i)) {
             Some(app) => self.spawn_command(&app.exec),
             None => warn!(index, "aplicación inexistente"),
+        }
+    }
+
+    /// Pasa al escritorio normal de KDE (minimiza GTA): comando del usuario o el instalado.
+    pub fn switch_to_desktop(&self) {
+        let cmd = std::env::var("GTA_WM_SWITCH_CMD").unwrap_or_else(|_| {
+            format!("{}/.local/share/gta-escritorio/gta-escritorio normal", std::env::var("HOME").unwrap_or_default())
+        });
+        info!(%cmd, "cambio al escritorio normal");
+        // Sin el entorno Wayland del compositor: es una orden para el escritorio real.
+        match Command::new("/bin/sh").arg("-c").arg(&cmd).stdin(Stdio::null()).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(err) => warn!(%cmd, %err, "no se pudo cambiar de escritorio"),
         }
     }
 

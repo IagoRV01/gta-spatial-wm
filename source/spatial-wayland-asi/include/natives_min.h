@@ -60,6 +60,18 @@ inline bool is_disabled_control_just_pressed(int pad, int control) {
     return shv::invoke<int>(0x91AEF906BCA88877ull, pad, control) != 0;
 }
 
+// ---- Tráfico (escritorio GTA) ----
+inline void set_vehicle_density_multiplier_this_frame(float m) { shv::invoke<void>(0x245A6883D966D537ull, m); }
+inline void set_random_vehicle_density_multiplier_this_frame(float m) { shv::invoke<void>(0xB3B3359379FE77D3ull, m); }
+inline void set_parked_vehicle_density_multiplier_this_frame(float m) { shv::invoke<void>(0xEAE6DCC7EEE3DB1Dull, m); }
+inline void set_disable_random_trains_this_frame(bool b) { shv::invoke<void>(0xD4B8E3D1917BC86Bull, int(b)); }
+inline void set_random_boats(bool b) { shv::invoke<void>(0x84436EC293B1415Full, int(b)); }
+inline void set_garbage_trucks(bool b) { shv::invoke<void>(0x2AFD795EEAC8D30Dull, int(b)); }
+inline void clear_area_of_vehicles(float x, float y, float z, float radius) {
+    shv::invoke<void>(0x01C7B9B38428AEB6ull, x, y, z, radius, 0, 0, 0, 0, 0, 0, 0);
+}
+inline void set_max_wanted_level(int level) { shv::invoke<void>(0xAA5F02DB48D704B9ull, level); }
+
 // ---- HUD ----
 inline void hide_hud_and_radar_this_frame() { shv::invoke<void>(0x719FF505F097FD20ull); }
 inline void thefeed_hide_this_frame() { shv::invoke<void>(0x25F87B30C382FCA7ull); }

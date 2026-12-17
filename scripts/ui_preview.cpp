@@ -40,6 +40,17 @@ int main(int argc, char** argv) {
     bar.apps_generation = 2;
     bar.menu_open = std::atoi(argv[4]) != 0;
     bar.query = ui::widen(argv[5]);
+    static ui::PanelInfo panel;
+    if (argc > 7 && std::string(argv[7]) == "plasma") {
+        bar.plasma = true;
+        panel.valid = true;
+        panel.user = L"Iago Rodríguez";
+        for (const wchar_t* n : {L"Dolphin", L"Firefox", L"Steam", L"chiaki-ng", L"Discord", L"Konsole"}) {
+            if (find(n) >= 0) panel.pinned.push_back(find(n));
+        }
+        bar.panel = &panel;
+        bar.section = argc > 8 ? std::atoi(argv[8]) : 0;
+    }
     bar.windows.push_back({0, L"nota-gta.txt — KWrite", find(L"KWrite"), false, false});
     bar.windows.push_back({1, L"Downloads — Dolphin", find(L"Dolphin"), true, false});
     bar.windows.push_back({2, L"Konsole", find(L"Konsole"), false, true});
@@ -48,6 +59,7 @@ int main(int argc, char** argv) {
     if (hv == "start") bar.hover = {ui::HitKind::Start, -1};
     else if (hv.rfind("win", 0) == 0) bar.hover = {ui::HitKind::Window, std::atoi(hv.c_str() + 3)};
     else if (hv.rfind("item", 0) == 0) bar.hover = {ui::HitKind::MenuItem, std::atoi(hv.c_str() + 4)};
+    else if (hv.rfind("task", 0) == 0) bar.hover = {ui::HitKind::Task, std::atoi(hv.c_str() + 4)};
     bar.toast("Abriendo Dolphin…", GetTickCount64());
     bar.update();
     for (int id = 0; id < ui::kLayerCount; ++id) {

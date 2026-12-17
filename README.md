@@ -162,6 +162,29 @@ ScriptHookV: lo que escribes en una ventana **no llega a los demás mods** (por 
 ya no abre el menú de interacción de Gori Online). Solo los mods que leen el teclado con
 `GetAsyncKeyState` (algunas teclas de Menyoo) pueden seguir viéndolo.
 
+### Escritorio GTA (`scripts/user/gta-escritorio`)
+
+Una versión de GTA que hace de escritorio al iniciar sesión, con tu KDE a un clic:
+
+- **Barra de tareas igual que tu panel de Plasma**, siempre visible: tu icono del menú de
+  aplicaciones, paginador (GTA / KDE), tus apps ancladas (las mismas del panel, con los iconos
+  de tu tema) y las abiertas agrupadas por app, ancla "Escritorio normal", reloj con fecha larga y
+  "mostrar escritorio". Menú de aplicaciones como Kickoff (tu foto y nombre, buscador, Favoritos y
+  Todas las aplicaciones). Se usa con el cursor del modo escritorio (Insert).
+- **Escritorio normal**: el paginador "KDE", el ancla o el botón del menú minimizan GTA; para volver,
+  "Escritorio GTA" en el menú de aplicaciones de KDE (`gta-escritorio gta`).
+- Sin HUD de GTA, **sin coches de NPCs** (`[World] Traffic=0`), sin policía, sin Gori Online y con
+  LocalOnline sin servidor: entra solo como tu personaje con la partida local.
+- Ventanas: mover por la barra de título o Alt+arrastrar; **redimensionar** por los bordes o con
+  **Alt+clic derecho y arrastrar** (desde el borde/esquina más cercano, como KWin); maximizar
+  las hace más grandes en el mundo.
+- Lo instala `scripts/bc250_install_escritorio.sh [autostart]` en `~/.local/share/gta-escritorio/`
+  (lanzador + compositor), con el acceso "Escritorio GTA" y, con `autostart`, el arranque al
+  iniciar sesión. Mientras corre, el lanzador deja `SpatialWayland.escritorio` (marcador para el
+  plugin), aparta `GoriOnline.asi` y pone LocalOnline sin servidor; al cerrar GTA lo deja todo
+  como estaba (el botón Jugar de Steam abre tu GTA normal). La portada de GTA está desactivada
+  (Ajustes → Saving And Startup → Landing Page: Off) para entrar directo en el modo historia.
+
 ### Modo escritorio: GTA es el escritorio (`[Desktop] Style=3d`, por defecto)
 
 Las ventanas son **objetos del mundo de GTA**: el personaje, los coches y los edificios que

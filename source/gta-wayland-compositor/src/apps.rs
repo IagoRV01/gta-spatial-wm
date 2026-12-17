@@ -24,7 +24,9 @@ pub fn match_app(apps: &[AppEntry], app_id: &str) -> Option<usize> {
     if id.is_empty() {
         return None;
     }
-    apps.iter().position(|a| a.ids.iter().any(|x| *x == id))
+    // Primero el nombre del .desktop, luego StartupWMClass y por último el ejecutable: así
+    // "steam" es Steam y no un acceso directo de un juego que ejecuta `steam steam://...`.
+    (0..3).find_map(|k| apps.iter().position(|a| a.ids.get(k).is_some_and(|x| *x == id)))
 }
 
 pub fn data_dirs() -> Vec<PathBuf> {
@@ -113,7 +115,7 @@ fn parse(path: &Path) -> Option<AppEntry> {
     if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
         ids.push(stem.to_lowercase());
     }
-    ids.extend(wm_class);
+    ids.push(wm_class.unwrap_or_default());
     if let Some(first) = exec.split_whitespace().next() {
         if let Some(base) = first.rsplit('/').next() {
             ids.push(base.to_lowercase());

@@ -150,6 +150,18 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   (`ludora call test_instance_create '{"app":271590,"kind":"overlay","name":"X"}'`, lanzar con
   `test_instance_launch`, borrar al terminar), pero ojo: sus archivos se suman a los mods que ya
   están en la carpeta real.
+- **Escritorio GTA** instalado (2026-12-17, a petición del usuario): `~/.local/share/gta-escritorio/`
+  (lanzador `gta-escritorio` + compositor), `~/.local/share/applications/gta-escritorio.desktop` y
+  `~/.config/autostart/gta-escritorio.desktop`. El compositor corre como `gta-escritorio-compositor`
+  (systemd --user) y el vigilante como `gta-escritorio-vigilante`. Para pruebas usar
+  `~/.local/share/gta-escritorio/gta-escritorio iniciar|gta|normal|parar` con el entorno de la
+  sesión; reinstalar con `scripts/bc250_install_escritorio.sh autostart` tras compilar (desinstalar:
+  `... quitar`). Ya no se usa `bc250_compositor.sh` (si se arranca, chocan: misma shm).
+  LocalOnline: `ui online` solo vale en su pantalla de inicio; a mitad de partida `enter`. Al
+  acabar de cargar el juego a veces vuelve a poner al personaje de la historia ("player ped changed
+  outside the plugin"): el vigilante reintenta `enter`. Portada de GTA desactivada en sus ajustes.
+  Pinchar la portada con ydotool: activar antes la ventana (`gta-escritorio gta`) y clic lento
+  (`click 0x40`, pausa, `click 0x80`).
 - Vista previa de la interfaz sin GTA: copiar el catálogo de la BC-250 (`debug/ui_names.txt` con
   los nombres de `0xB000` de la shm y `debug/ui_icons.bin` = `/dev/shm/gta_wayland_icons` con
   el compositor en marcha) y `python scripts/ui_preview.py frames/x.png debug/ui.png 1 "" item3`

@@ -70,6 +70,8 @@ constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
 
 // kEvSpawn con code = kSpawnApp: value = índice del catálogo, slot = su generación (seq).
 constexpr uint32_t kSpawnApp = 1;
+// kEvSpawn con code = kSpawnSwitchDesktop: ir al escritorio normal (el compositor minimiza GTA).
+constexpr uint32_t kSpawnSwitchDesktop = 2;
 
 // Bordes de GtwlSlot::resize_edges (valores de xdg_toplevel.resize_edge).
 constexpr uint32_t kEdgeTop = 1;

@@ -19,7 +19,7 @@ use xkbcommon::xkb;
 
 use crate::ipc::{
     IpcEvent, EV_CLOSE, EV_FOCUS, EV_KEY, EV_POINTER_AXIS, EV_POINTER_BUTTON, EV_POINTER_LEAVE, EV_POINTER_MOTION,
-    EV_RESIZE, EV_SPAWN, KEY_EXTENDED_FLAG, KEY_SCANCODE_MASK, KEY_VK_SHIFT, MAX_SLOTS, NO_SLOT, SPAWN_APP, SPAWN_TERMINAL,
+    EV_RESIZE, EV_SPAWN, KEY_EXTENDED_FLAG, KEY_SCANCODE_MASK, KEY_VK_SHIFT, MAX_SLOTS, NO_SLOT, SPAWN_APP, SPAWN_SWITCH_DESKTOP, SPAWN_TERMINAL,
 };
 use crate::wayland::GtaWm;
 use crate::Config;
@@ -165,6 +165,8 @@ fn dispatch(state: &mut GtaWm, event: IpcEvent) {
                 state.spawn_terminal();
             } else if event.code == SPAWN_APP {
                 state.spawn_app(event.value, event.slot);
+            } else if event.code == SPAWN_SWITCH_DESKTOP {
+                state.switch_to_desktop();
             }
         }
         EV_CLOSE => {

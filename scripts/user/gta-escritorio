@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# gta-escritorio — "Escritorio GTA": GTA V hace de escritorio (barra de tareas como tu panel de
+# KDE, ventanas como objetos del juego, sin coches de NPCs ni online) y tu KDE queda a un clic.
+#
+#   gta-escritorio iniciar    prepara la versión de escritorio y lanza GTA por Steam (al iniciar sesión)
+#   gta-escritorio gta        vuelve al escritorio GTA (o lo arranca si no está abierto)
+#   gta-escritorio normal     va al escritorio normal de KDE (minimiza GTA)
+#   gta-escritorio parar      cierra GTA y deja la versión normal de tus mods
+#   gta-escritorio restaurar  deshace la versión de escritorio (lo hace solo al cerrar GTA)
+#
+# La versión de escritorio es tu misma instalación con mods, con estos cambios mientras dura:
+#   - SpatialWayland.escritorio (marcador): el plugin activa barra de tareas fija, sin HUD ni tráfico
+#   - GoriOnline.asi -> GoriOnline.asi.escritorio-off (no se carga)
+#   - LocalOnline/client.toml sin servidor ([server] enabled = false); entra solo como tu personaje
+# Pulsar Jugar en Steam con el escritorio GTA cerrado abre tu GTA normal de siempre.
+set -u
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+G="$HOME/.local/share/Steam/steamapps/common/Grand Theft Auto V"
+COMPOSITOR="$DIR/gta-wayland-compositor"
+UNIT_COMP=gta-escritorio-compositor
+UNIT_WATCH=gta-escritorio-vigilante
+LOG="$DIR/gta-escritorio.log"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+gta_running() { pgrep -f '[G]TA5\.exe' >/dev/null; }
+
+# Script de KWin sobre la ventana de GTA (minimizar o activar).
+kwin_gta() {
+    local js
+    js=$(mktemp --suffix=.js)
+    if [ "$1" = minimize ]; then
+        cat > "$js" <<'EOF'
+for (const w of workspace.windowList()) {
+    const c = (w.resourceClass || "") + " " + (w.caption || "");
+    if (/gta5|grand theft auto/i.test(c)) w.minimized = true;
+}
+EOF
+    else
+        cat > "$js" <<'EOF'
+for (const w of workspace.windowList()) {
+    const c = (w.resourceClass || "") + " " + (w.caption || "");
+    if (/gta5|grand theft auto/i.test(c)) { w.minimized = false; workspace.activeWindow = w; }
+}
+EOF
+    fi
+    local name="gta-escritorio-$$"
+    local id
+    id=$(qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$js" "$name" 2>/dev/null)
+    if [ -n "$id" ]; then
+        qdbus org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script.run >/dev/null 2>&1 ||
+            qdbus org.kde.KWin "/$id" org.kde.kwin.Script.run >/dev/null 2>&1
+        sleep 0.3
+        qdbus org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript "$name" >/dev/null 2>&1
+    fi
+    rm -f "$js"
+}
+
+compositor() {
+    systemctl --user is-active -q "$UNIT_COMP" && return 0
+    # Otro compositor ya activo (p. ej. el de desarrollo): su memoria compartida existe y responde.
+    pgrep -x gta-wayland-com >/dev/null && return 0
+    systemctl --user reset-failed "$UNIT_COMP" 2>/dev/null
+    systemd-run --user --collect --quiet --unit="$UNIT_COMP" \
+        --setenv=GTA_WM_TERMINAL="flatpak run org.kde.konsole" \
+        --setenv=GTA_WM_SWITCH_CMD="$DIR/gta-escritorio normal" \
+        --setenv=XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
+        "$COMPOSITOR"
+    log "compositor arrancado"
+}
+
+aplicar() {
+    [ -f "$G/SpatialWayland.escritorio" ] && return 0
+    echo "escritorio GTA $(date '+%F %T')" > "$G/SpatialWayland.escritorio"
+    [ -f "$G/GoriOnline.asi" ] && mv -f "$G/GoriOnline.asi" "$G/GoriOnline.asi.escritorio-off"
+    local toml="$G/LocalOnline/client.toml"
+    if [ -f "$toml" ] && [ ! -f "$toml.juego" ]; then
+        cp -a "$toml" "$toml.juego"
+        # Sin servidor (partida local) y con el canal de órdenes para entrar solo como tu personaje.
+        sed -i -e '/^\[server\]/,/^\[/ s/^enabled *=.*/enabled = false/' \
+               -e 's/^remote_commands *=.*/remote_commands = true/' "$toml"
+    fi
+    log "versión de escritorio aplicada"
+}
+
+restaurar() {
+    [ -f "$G/SpatialWayland.escritorio" ] || [ -f "$G/GoriOnline.asi.escritorio-off" ] || [ -f "$G/LocalOnline/client.toml.juego" ] || return 0
+    if gta_running; then echo "GTA está abierto: ciérralo antes"; return 1; fi
+    [ -f "$G/GoriOnline.asi.escritorio-off" ] && mv -f "$G/GoriOnline.asi.escritorio-off" "$G/GoriOnline.asi"
+    [ -f "$G/LocalOnline/client.toml.juego" ] && mv -f "$G/LocalOnline/client.toml.juego" "$G/LocalOnline/client.toml"
+    rm -f "$G/SpatialWayland.escritorio"
+    log "versión normal restaurada"
+}
+
+# Vigila la partida de escritorio: entra como tu personaje y, al cerrar GTA, lo deja todo como estaba.
+vigilar() {
+    local t=0
+    while ! gta_running && [ $t -lt 600 ]; do sleep 2; t=$((t + 2)); done
+    if gta_running; then
+        log "GTA en marcha"
+        local llog="$G/LocalOnline/LocalOnline.log" start_size=0 sent=0 retries=0
+        [ -f "$llog" ] && start_size=$(stat -c %s "$llog")
+        while gta_running; do
+            local recent=""
+            [ -f "$llog" ] && recent=$(tail -c +$((start_size + 1)) "$llog" 2>/dev/null)
+            if [ $sent = 0 ] && grep -q "start screen shown" <<<"$recent"; then
+                sleep 3
+                printf 'ui online\n' > "$G/LocalOnline/LocalOnline.cmd"
+                sent=1
+                log "entrando como tu personaje"
+            elif [ $sent = 1 ] && [ $retries -lt 3 ] && grep -q "player ped changed outside the plugin" <<<"$recent"; then
+                # Al terminar la carga el juego a veces vuelve a poner al personaje de la historia.
+                sleep 4
+                start_size=$(stat -c %s "$llog")
+                printf 'enter\n' > "$G/LocalOnline/LocalOnline.cmd"
+                retries=$((retries + 1))
+                log "reintento: entrando como tu personaje ($retries)"
+            fi
+            sleep 2
+        done
+        log "GTA cerrado"
+    fi
+    sleep 3
+    restaurar
+}
+
+lanzar() {
+    for _ in $(seq 60); do pgrep -f '(ubuntu12_32|steamrt64)/[s]team ' >/dev/null && break; sleep 2; done
+    systemctl --user reset-failed "$UNIT_WATCH" 2>/dev/null
+    systemd-run --user --collect --quiet --unit="$UNIT_WATCH" "$DIR/gta-escritorio" vigilar
+    steam -applaunch 271590 >/dev/null 2>&1 &
+    log "GTA lanzado (escritorio)"
+}
+
+case "${1:-gta}" in
+    iniciar)
+        compositor
+        if gta_running; then kwin_gta activate; exit 0; fi
+        restaurar
+        aplicar
+        lanzar ;;
+    gta)
+        compositor
+        if gta_running; then kwin_gta activate
+        else restaurar; aplicar; lanzar; fi ;;
+    normal) kwin_gta minimize; log "escritorio normal" ;;
+    parar)
+        pkill -f '[G]TA5\.exe'; sleep 8; pkill -9 -f '[G]TA5\.exe'
+        sleep 2; restaurar ;;
+    restaurar) restaurar ;;
+    vigilar) vigilar ;;
+    *) sed -n '2,12p' "$0"; exit 2 ;;
+esac

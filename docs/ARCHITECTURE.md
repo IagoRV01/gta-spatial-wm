@@ -101,6 +101,15 @@ pixmaps, lo rasteriza a 48×48 (PNG con tiny-skia, SVG con resvg) y escribe
 BGRA). El plugin lo lee por `Z:\dev\shm\...`. `Slot.app_index` (500) dice qué app es cada
 ventana (por su `app_id`).
 
+**Panel de Plasma** (escritorio GTA): `panel.rs` lee el panel del usuario
+(`plasma-org.kde.plasma.desktop-appletsrc`: icono de Kickoff, `launchers=` del gestor de tareas,
+paginador, mostrar escritorio, reloj) y escribe `/dev/shm/gta_wayland_panel` (clave=valor:
+generación, índices de iconos extra —Kickoff, "escritorio normal", foto del usuario— y apps
+ancladas). Los iconos extra van detrás de los de las apps en `gta_wayland_icons`, que busca primero
+en el tema de iconos del usuario (kdeglobals [Icons] + `Inherits`). `SPAWN` `code` 2 = ir al
+escritorio normal (el compositor ejecuta `GTA_WM_SWITCH_CMD`, por defecto `gta-escritorio normal`,
+que minimiza GTA con un script de KWin).
+
 ## Eventos (GTA → compositor)
 
 | type | nombre          | campos                                                    |
@@ -110,7 +119,7 @@ ventana (por su `app_id`).
 | 3    | POINTER_AXIS    | `code` 0 vertical / 1 horizontal, `delta` en pasos de rueda |
 | 4    | KEY             | `code` = scancode set1 \| extended<<8 \| VK<<16, `value` 1/0 |
 | 5    | FOCUS           | `slot` o `0xFFFFFFFF`                                     |
-| 6    | SPAWN           | `code` 0 = terminal configurada; 1 = app del catálogo (`value` índice, `slot` generación) |
+| 6    | SPAWN           | `code` 0 = terminal configurada; 1 = app del catálogo (`value` índice, `slot` generación); 2 = escritorio normal |
 | 7    | CLOSE           | `slot` → `xdg_toplevel.close`                             |
 | 8    | RESIZE          | `slot`, `code` ancho px, `value` alto px                  |
 | 9    | POINTER_LEAVE   | —                                                         |

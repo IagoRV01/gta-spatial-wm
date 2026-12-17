@@ -46,7 +46,8 @@ struct PanelState {
     bool want_move = false;
     bool want_minimize = false;
     uint32_t want_resize_edges = 0;
-    int app_index = -1;  // aplicación del catálogo (icono de la barra de tareas)
+    int app_index = -1;
+    bool rescale_pending = false;  // al cambiar maximizada: el tamaño físico sigue a los píxeles  // aplicación del catálogo (icono de la barra de tareas)
 };
 
 class SpatialManager {
@@ -142,6 +143,13 @@ private:
     void update_taskbar();
     // Mover ventanas en el mundo desde el modo escritorio (barra de título o Alt+arrastrar)
     void start_drag3d(int slot, float aspect);
+    void start_resize3d(int slot, uint32_t edges, float aspect, uint32_t button_mask = 1u);
+    void update_resize3d(float aspect, uint32_t held);
+    void world_tick();
+    void read_panel();
+    void switch_to_normal();
+    void toggle_show_desktop();
+    void task_click(int index, int button);
     void update_drag3d(float aspect, uint32_t held);
     void notify(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
@@ -204,4 +212,20 @@ private:
     float drag3d_off_u_ = 0.0f;     // punto agarrado respecto al centro (en fracción del panel)
     float drag3d_off_v_ = 0.0f;
     bool drag3d_reanchor_ = false;  // estaba anclada: se vuelve a anclar al soltar
+    // Redimensionar en el mundo (bordes con decoraciones del cliente)
+    int rs_slot_ = -1;
+    uint32_t rs_edges_ = 0;
+    uint32_t rs_mask_ = 1u;  // botón que sostiene el redimensionado
+    PanelBasis rs_basis_;
+    float rs_mpp_ = 0.001f;  // metros por píxel al empezar
+    uint32_t rs_pw_ = 0, rs_ph_ = 0;
+    float rs_gx_ = 0.0f, rs_gy_ = 0.0f;  // punto agarrado (m) en el plano de la ventana
+    int rs_req_w_ = 0, rs_req_h_ = 0;
+    uint64_t rs_last_ms_ = 0;
+    bool rs_reanchor_ = false;
+    // Escritorio GTA
+    ui::PanelInfo panel_info_;
+    uint32_t panel_gen_ = 0;
+    uint32_t show_desktop_mask_ = 0;  // ventanas ocultadas por "mostrar escritorio"
+    uint64_t last_clear_ms_ = 0;
 };

@@ -15,6 +15,7 @@ bg, dst = sys.argv[1], sys.argv[2]
 menu = sys.argv[3] if len(sys.argv) > 3 else "0"
 query = sys.argv[4] if len(sys.argv) > 4 else ""
 hover = sys.argv[5] if len(sys.argv) > 5 else "none"
+extra = sys.argv[6:]
 os.makedirs(OUT, exist_ok=True)
 subprocess.run(["x86_64-w64-mingw32-g++", "-std=c++20", "-O2", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX",
                 "-I" + os.path.join(ASI, "include"), os.path.join(ROOT, "scripts", "ui_preview.cpp"),
@@ -22,7 +23,7 @@ subprocess.run(["x86_64-w64-mingw32-g++", "-std=c++20", "-O2", "-DWIN32_LEAN_AND
 for f in glob.glob(os.path.join(OUT, "*.bgra")):
     os.remove(f)
 subprocess.run([EXE, os.path.join(ROOT, "debug", "ui_names.txt"), os.path.join(ROOT, "debug", "ui_icons.bin"),
-                OUT, menu, query, hover], check=True)
+                OUT, menu, query, hover] + extra, check=True)
 img = Image.open(bg).convert("RGBA")
 for f in sorted(glob.glob(os.path.join(OUT, "*.bgra"))):
     _, x, y, w, h = os.path.basename(f)[:-5].split("_")
@@ -32,7 +33,7 @@ for f in sorted(glob.glob(os.path.join(OUT, "*.bgra"))):
     # Premultiplicado -> recto para alpha_composite de PIL.
     px = layer.load()
     data = [(min(255, r * 255 // a), min(255, g * 255 // a), min(255, b * 255 // a), a) if a else (0, 0, 0, 0)
-            for (r, g, b, a) in layer.getdata()]
+            for (r, g, b, a) in layer.get_flattened_data()]
     layer = Image.new("RGBA", (w, h)); layer.putdata(data)
     img.alpha_composite(layer, (x, y))
 img.convert("RGB").save(dst)
