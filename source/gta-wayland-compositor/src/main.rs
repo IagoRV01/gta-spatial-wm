@@ -8,6 +8,7 @@
 mod apps;
 mod icons;
 mod panel;
+mod tray;
 mod input;
 mod ipc;
 mod wayland;
@@ -201,6 +202,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     drop(state);
     icons::remove_file();
     panel::remove_file();
+    tray::remove_file();
     if let Err(err) = std::fs::remove_file(SHM_PATH) {
         warn!(%err, "no se pudo borrar {SHM_PATH}");
     }

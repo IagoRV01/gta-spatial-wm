@@ -121,6 +121,8 @@ pub struct GtaWm {
     pub apps: Vec<crate::apps::AppEntry>,
     pub apps_generation: u32,
     pub apps_scanned: Option<Instant>,
+    /// Hilo de la bandeja del sistema (estado y acciones de volumen, Bluetooth...).
+    pub tray: std::sync::mpsc::Sender<u32>,
     pub frame_interval: Duration,
 }
 
@@ -193,6 +195,7 @@ impl GtaWm {
             apps: Vec::new(),
             apps_generation: 0,
             apps_scanned: None,
+            tray: crate::tray::start(),
             frame_interval,
         })
     }

@@ -174,6 +174,58 @@ public:
     void text(int x, int y, int w, int h, const std::wstring& s, uint32_t argb, Font font, UINT format);
     static int measure(const std::wstring& s, Font font);
 
+    // Polígono relleno (par-impar) con antialias por supermuestreo 4×4.
+    void poly(const float* xy, int n, uint32_t argb) {
+        if (n < 3) return;
+        float minx = xy[0], maxx = xy[0], miny = xy[1], maxy = xy[1];
+        for (int i = 1; i < n; ++i) {
+            minx = std::min(minx, xy[2 * i]);
+            maxx = std::max(maxx, xy[2 * i]);
+            miny = std::min(miny, xy[2 * i + 1]);
+            maxy = std::max(maxy, xy[2 * i + 1]);
+        }
+        const float a = float(argb >> 24) / 255.0f;
+        const float r = float((argb >> 16) & 0xFF), g = float((argb >> 8) & 0xFF), b = float(argb & 0xFF);
+        const int x0 = std::max(0, int(std::floor(minx))), x1 = std::min(w_, int(std::ceil(maxx)) + 1);
+        const int y0 = std::max(0, int(std::floor(miny))), y1 = std::min(h_, int(std::ceil(maxy)) + 1);
+        for (int py = y0; py < y1; ++py) {
+            for (int px = x0; px < x1; ++px) {
+                int inside = 0;
+                for (int s = 0; s < 16; ++s) {
+                    const float sx = px + (s % 4 + 0.5f) / 4.0f, sy = py + (s / 4 + 0.5f) / 4.0f;
+                    bool in = false;
+                    for (int i = 0, j = n - 1; i < n; j = i++) {
+                        const float xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1];
+                        if (((yi > sy) != (yj > sy)) && (sx < (xj - xi) * (sy - yi) / (yj - yi) + xi)) in = !in;
+                    }
+                    inside += in ? 1 : 0;
+                }
+                if (inside) blend(px, py, r, g, b, a * float(inside) / 16.0f);
+            }
+        }
+    }
+    void line(float x0, float y0, float x1, float y1, float width, uint32_t argb) {
+        const float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
+        if (len <= 0.0f) return;
+        const float nx = -dy / len * width * 0.5f, ny = dx / len * width * 0.5f;
+        const float q[8] = {x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny};
+        poly(q, 4, argb);
+    }
+    // Arco grueso (ángulos en grados, 0 = derecha, sentido horario en pantalla).
+    void arc(float cx, float cy, float radius, float width, float a0, float a1, uint32_t argb) {
+        constexpr int kSeg = 14;
+        float pts[(kSeg + 1) * 4];
+        const float ro = radius + width * 0.5f, ri = radius - width * 0.5f;
+        for (int i = 0; i <= kSeg; ++i) {
+            const float t = (a0 + (a1 - a0) * float(i) / kSeg) * 3.14159265f / 180.0f;
+            pts[2 * i] = cx + std::cos(t) * ro;
+            pts[2 * i + 1] = cy + std::sin(t) * ro;
+            pts[2 * (2 * kSeg + 1 - i)] = cx + std::cos(t) * ri;
+            pts[2 * (2 * kSeg + 1 - i) + 1] = cy + std::sin(t) * ri;
+        }
+        poly(pts, (kSeg + 1) * 2, argb);
+    }
+
 private:
     static uint32_t mix(uint32_t a, uint32_t b, float t) {
         auto ch = [&](int s) {
@@ -501,6 +553,18 @@ uint64_t Taskbar::state_hash() const {
     hash_val(h, toast_shown_);
     hash_val(h, apps_generation);
     hash_val(h, plasma);
+    hash_val(h, play_mode);
+    hash_val(h, notifications);
+    if (tray) {
+        hash_val(h, tray->volume);
+        hash_val(h, tray->muted);
+        hash_val(h, tray->net);
+        hash_val(h, tray->wifi_signal);
+        hash_val(h, tray->bt_present);
+        hash_val(h, tray->bt_on);
+        hash_bytes(h, tray->layout.data(), tray->layout.size() * sizeof(wchar_t));
+        hash_bytes(h, tray->net_name.data(), tray->net_name.size() * sizeof(wchar_t));
+    }
     hash_val(h, section);
     hash_val(h, panel ? panel->pinned.size() : size_t(0));
     hash_val(h, panel ? panel->valid : false);
@@ -552,7 +616,8 @@ void Taskbar::update() {
         else set_visible(kLayerMenu, false);
         if (toast_shown_) draw_toast();
         else set_visible(kLayerToast, false);
-        if (!menu_open && (hover.kind == HitKind::Task || hover.kind == HitKind::Pager || hover.kind == HitKind::ShowDesktop)) {
+        if (!menu_open && (hover.kind == HitKind::Task || hover.kind == HitKind::Pager || hover.kind == HitKind::ShowDesktop ||
+                           hover.kind == HitKind::Tray || hover.kind == HitKind::Play)) {
             draw_plasma_tooltip();
         } else {
             set_visible(kLayerTooltip, false);
@@ -710,6 +775,81 @@ void Taskbar::draw_toast() {
 
 
 // ---------------------------------------------------------------------------------------
+// Bandeja del sistema y botón Jugar (iconos monocromos dibujados, como los de Plasma)
+// ---------------------------------------------------------------------------------------
+
+namespace {
+constexpr uint32_t kTrayFg = 0xF2FFFFFFu;
+constexpr uint32_t kTrayOff = 0x80FFFFFFu;
+
+void icon_speaker(Canvas& c, float cx, float cy, int volume, bool muted) {
+    const float body[] = {cx - 8, cy - 3, cx - 4, cy - 3, cx + 1, cy - 8, cx + 1, cy + 8, cx - 4, cy + 3, cx - 8, cy + 3};
+    c.poly(body, 6, kTrayFg);
+    if (muted || volume == 0) {
+        c.line(cx + 4, cy - 4, cx + 10, cy + 4, 1.8f, kTrayFg);
+        c.line(cx + 10, cy - 4, cx + 4, cy + 4, 1.8f, kTrayFg);
+        return;
+    }
+    c.arc(cx + 1, cy, 4.5f, 1.7f, -55, 55, kTrayFg);
+    c.arc(cx + 1, cy, 8.0f, 1.7f, -55, 55, volume > 33 ? kTrayFg : kTrayOff);
+    c.arc(cx + 1, cy, 11.5f, 1.7f, -55, 55, volume > 66 ? kTrayFg : kTrayOff);
+}
+
+void icon_network(Canvas& c, float cx, float cy, int net, int signal) {
+    if (net == 2) {  // Wi-Fi: abanico de arcos
+        const int bars = signal > 75 ? 3 : (signal > 45 ? 2 : (signal > 15 ? 1 : 0));
+        for (int i = 0; i < 3; ++i) {
+            c.arc(cx, cy + 6, 4.0f + i * 4.0f, 1.8f, -135, -45, i < bars ? kTrayFg : kTrayOff);
+        }
+        c.fill(cx - 1.5f, cy + 4.5f, 3.0f, 3.0f, kTrayFg, 1.5f);
+        return;
+    }
+    // Cable o sin conexión: pantalla con pie
+    const uint32_t col = net == 1 ? kTrayFg : kTrayOff;
+    c.fill(cx - 8, cy - 7, 16, 1.8f, col);
+    c.fill(cx - 8, cy + 3.2f, 16, 1.8f, col);
+    c.fill(cx - 8, cy - 7, 1.8f, 12, col);
+    c.fill(cx + 6.2f, cy - 7, 1.8f, 12, col);
+    c.fill(cx - 1, cy + 5, 2, 3, col);
+    c.fill(cx - 4, cy + 7.5f, 8, 1.6f, col);
+    if (net == 0) {
+        c.line(cx - 4, cy - 4, cx + 4, cy + 2, 1.6f, kTrayFg);
+        c.line(cx + 4, cy - 4, cx - 4, cy + 2, 1.6f, kTrayFg);
+    }
+}
+
+void icon_bluetooth(Canvas& c, float cx, float cy, bool on) {
+    const uint32_t col = on ? kTrayFg : kTrayOff;
+    const float w = 1.7f;
+    c.line(cx, cy - 8, cx, cy + 8, w, col);
+    c.line(cx, cy - 8, cx + 5, cy - 4, w, col);
+    c.line(cx + 5, cy - 4, cx - 5, cy + 4, w, col);
+    c.line(cx, cy + 8, cx + 5, cy + 4, w, col);
+    c.line(cx + 5, cy + 4, cx - 5, cy - 4, w, col);
+}
+
+void icon_bell(Canvas& c, float cx, float cy) {
+    const float bell[] = {cx - 6, cy + 4, cx - 5, cy - 2, cx - 3, cy - 6, cx, cy - 7, cx + 3, cy - 6,
+                          cx + 5, cy - 2, cx + 6, cy + 4, cx + 7.5f, cy + 5.5f, cx - 7.5f, cy + 5.5f};
+    c.poly(bell, 9, kTrayFg);
+    c.fill(cx - 2, cy + 6.5f, 4, 3, kTrayFg, 1.5f);
+    c.fill(cx - 1, cy - 9, 2, 2.5f, kTrayFg, 1.0f);
+}
+
+void icon_gamepad(Canvas& c, float cx, float cy, bool active) {
+    const uint32_t col = active ? 0xFF0C8EFFu : kTrayFg;
+    c.fill(cx - 12, cy - 6, 24, 12, col, 6.0f);
+    c.fill(cx - 12, cy - 2, 7, 10, col, 3.5f);
+    c.fill(cx + 5, cy - 2, 7, 10, col, 3.5f);
+    const uint32_t hole = 0xFF202022u;
+    c.fill(cx - 8.5f, cy - 1.0f, 6, 2, hole);   // cruceta
+    c.fill(cx - 6.5f, cy - 3.0f, 2, 6, hole);
+    c.fill(cx + 3.0f, cy - 3.0f, 2.6f, 2.6f, hole, 1.3f);
+    c.fill(cx + 6.0f, cy - 0.5f, 2.6f, 2.6f, hole, 1.3f);
+}
+}  // namespace
+
+// ---------------------------------------------------------------------------------------
 // Estilo Plasma: copia del panel de KDE del usuario (escritorio GTA)
 // ---------------------------------------------------------------------------------------
 
@@ -810,6 +950,8 @@ void Taskbar::layout_plasma() {
     } else {
         pager_[0] = pager_[1] = Rect{};
     }
+    play_ = {x, panel_.y + 4, 42, 42};  // botón Jugar
+    x += 46 + 8;
     task_rects_.clear();
     for (size_t i = 0; i < tasks_.size(); ++i) {
         task_rects_.push_back({x, panel_.y + 3, 46, 44});
@@ -819,6 +961,17 @@ void Taskbar::layout_plasma() {
     show_ = (!panel || panel->showdesktop) ? Rect{right - 30, panel_.y + 4, 30, 42} : Rect{right, panel_.y, 0, 0};
     const int cw = std::max(Canvas::measure(clock_text(false), kFontBold), Canvas::measure(clock_text(true), kFontSmall)) + 28;
     pclock_ = {show_.x - 4 - cw, panel_.y, cw, kPanelH};
+    // Bandeja (de derecha a izquierda): notificaciones, volumen, red, Bluetooth, teclado.
+    int tx = pclock_.x - 4;
+    for (int i = kTrayItemCount - 1; i >= 0; --i) {
+        const bool present = i != kTrayBluetooth || (tray && tray->bt_present);
+        if (!present) {
+            tray_rects_[i] = Rect{};
+            continue;
+        }
+        tray_rects_[i] = {tx - 32, panel_.y + 4, 32, 42};
+        tx -= 34;
+    }
     clock_ = pclock_;  // los avisos salen encima del reloj
     const int mh = std::min(600, panel_.y - 24);
     menu_ = {panel_.x, panel_.y - 8 - mh, 700, mh};
@@ -846,6 +999,10 @@ Hit Taskbar::hit_plasma(int mx, int my) const {
         return h;
     }
     if (kickoff_.contains(mx, my)) return {HitKind::Start, -1};
+    if (play_.contains(mx, my)) return {HitKind::Play, 0};
+    for (int i = 0; i < kTrayItemCount; ++i) {
+        if (tray_rects_[i].w > 0 && tray_rects_[i].contains(mx, my)) return {HitKind::Tray, i};
+    }
     for (int i = 0; i < 2; ++i) {
         if (pager_[i].w > 0 && pager_[i].contains(mx, my)) return {HitKind::Pager, i};
     }
@@ -879,6 +1036,13 @@ void Taskbar::draw_plasma_panel() {
         c.text(p.x, p.y, p.w, p.h, kDesk[i], i == 0 ? kWhite : kDim, kFontSmall, DT_CENTER | DT_VCENTER);
     }
 
+    {
+        const Rect p = L(play_);
+        if (play_mode) c.fill(float(p.x), float(p.y), float(p.w), float(p.h), 0x330C8EFFu, 8.0f);
+        else if (hover.kind == HitKind::Play) c.fill(float(p.x), float(p.y), float(p.w), float(p.h), 0x1FFFFFFFu, 8.0f);
+        icon_gamepad(c, p.x + p.w * 0.5f, p.y + p.h * 0.5f, play_mode);
+        c.fill(float(p.x + p.w + 3), float(p.y + 10), 1.0f, float(p.h - 20), 0x33FFFFFFu);
+    }
     for (size_t i = 0; i < tasks_.size() && i < task_rects_.size(); ++i) {
         const PanelTask& t = tasks_[i];
         const Rect r = L(task_rects_[i]);
@@ -891,6 +1055,26 @@ void Taskbar::draw_plasma_panel() {
         if (!t.slots.empty()) {
             const float w = t.active ? 18.0f : 6.0f;
             c.fill(r.x + (r.w - w) * 0.5f, float(r.y + r.h - 4), w, 3.0f, t.active ? kPlasmaAccent : 0xA6FFFFFFu, 1.5f);
+        }
+    }
+
+    for (int i = 0; i < kTrayItemCount; ++i) {
+        if (tray_rects_[i].w <= 0) continue;
+        const Rect r = L(tray_rects_[i]);
+        if (hover.kind == HitKind::Tray && hover.index == i) c.fill(float(r.x), float(r.y), float(r.w), float(r.h), 0x1FFFFFFFu, 6.0f);
+        const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+        switch (i) {
+            case kTrayLayout:
+                c.text(r.x, r.y, r.w, r.h, tray ? tray->layout : std::wstring(L"es"), kTrayFg, kFontNormal, DT_CENTER | DT_VCENTER);
+                break;
+            case kTrayBluetooth: icon_bluetooth(c, cx, cy, tray && tray->bt_on); break;
+            case kTrayNetwork: icon_network(c, cx, cy, tray ? tray->net : 0, tray ? tray->wifi_signal : 0); break;
+            case kTrayVolume: icon_speaker(c, cx, cy, tray ? tray->volume : 50, tray && tray->muted); break;
+            case kTrayNotifications:
+                icon_bell(c, cx, cy);
+                if (notifications > 0) c.fill(cx + 3.0f, cy - 9.0f, 7.0f, 7.0f, kPlasmaAccent, 3.5f);
+                break;
+            default: break;
         }
     }
 
@@ -923,6 +1107,28 @@ void Taskbar::draw_plasma_tooltip() {
     } else if (hover.kind == HitKind::ShowDesktop) {
         text = L"Mostrar escritorio";
         anchor = show_;
+    } else if (hover.kind == HitKind::Play) {
+        text = L"Jugar: mueve al personaje (Insert vuelve al escritorio)";
+        anchor = play_;
+    } else if (hover.kind == HitKind::Tray && hover.index >= 0 && hover.index < kTrayItemCount) {
+        anchor = tray_rects_[hover.index];
+        switch (hover.index) {
+            case kTrayLayout: text = L"Distribución del teclado: " + (tray ? tray->layout : std::wstring(L"es")); break;
+            case kTrayBluetooth: text = tray && tray->bt_on ? L"Bluetooth activado (clic para apagar)" : L"Bluetooth desactivado (clic para encender)"; break;
+            case kTrayNetwork:
+                if (!tray || tray->net == 0) text = L"Sin conexión de red";
+                else text = (tray->net == 1 ? L"Conectado por cable: " : L"Wi-Fi: ") + tray->net_name;
+                break;
+            case kTrayVolume:
+                if (!tray || tray->volume < 0) text = L"Volumen";
+                else if (tray->muted) text = L"Silenciado (clic para activar el sonido)";
+                else text = L"Volumen: " + std::to_wstring(tray->volume) + L"% (rueda para cambiarlo, clic para silenciar)";
+                break;
+            case kTrayNotifications:
+                text = notifications > 0 ? std::to_wstring(notifications) + L" notificaciones (clic para ver la última)" : L"Sin notificaciones";
+                break;
+            default: break;
+        }
     }
     if (text.empty()) {
         set_visible(kLayerTooltip, false);
@@ -1015,5 +1221,6 @@ void Taskbar::draw_kickoff() {
     Layer l = make_layer(ox, oy, menu_.w + kShadow * 2, menu_.h + kShadow * 2, c);
     publish(kLayerMenu, std::move(l));
 }
+
 
 }  // namespace ui

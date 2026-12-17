@@ -99,6 +99,7 @@ pub const EV_SPAWN: u32 = 6; // code = SPAWN_TERMINAL
 pub const EV_CLOSE: u32 = 7; // slot
 pub const EV_RESIZE: u32 = 8; // slot, code = ancho px, value = alto px
 pub const EV_POINTER_LEAVE: u32 = 9;
+pub const EV_TRAY: u32 = 10; // code = acción de la bandeja (tray::TRAY_*)
 
 pub const SPAWN_TERMINAL: u32 = 0;
 /// EV_SPAWN con code = SPAWN_APP: value = índice en el catálogo, slot = su generación (seq).

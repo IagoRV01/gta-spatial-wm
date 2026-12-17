@@ -171,13 +171,19 @@ Una versión de GTA que hace de escritorio al iniciar sesión, con tu KDE a un c
   de tu tema) y las abiertas agrupadas por app, ancla "Escritorio normal", reloj con fecha larga y
   "mostrar escritorio". Menú de aplicaciones como Kickoff (tu foto y nombre, buscador, Favoritos y
   Todas las aplicaciones). Se usa con el cursor del modo escritorio (Insert).
+- **Bandeja del sistema**: distribución de teclado, Bluetooth (clic: encender/apagar), red,
+  volumen (rueda: subir/bajar; clic: silenciar) y notificaciones (clic: repite el último aviso).
+- **Botón Jugar** (mando, junto al paginador): devuelve el control del personaje y la cámara para
+  moverte por GTA; la barra, sin HUD y sin tráfico se quedan igual. **Insert** vuelve al cursor.
 - **Escritorio normal**: el paginador "KDE", el ancla o el botón del menú minimizan GTA; para volver,
   "Escritorio GTA" en el menú de aplicaciones de KDE (`gta-escritorio gta`).
 - Sin HUD de GTA, **sin coches de NPCs** (`[World] Traffic=0`), sin policía, sin Gori Online y con
   LocalOnline sin servidor: entra solo como tu personaje con la partida local.
 - Ventanas: mover por la barra de título o Alt+arrastrar; **redimensionar** por los bordes o con
-  **Alt+clic derecho y arrastrar** (desde el borde/esquina más cercano, como KWin); maximizar
-  las hace más grandes en el mundo.
+  **Alt+clic derecho y arrastrar** (desde el borde/esquina más cercano, como KWin), desde 200×120
+  hasta más allá de 1920×1080 (pasado ese límite crece el tamaño físico en el mundo); maximizar
+  las hace más grandes en el mundo. Las ventanas se quedan donde las abres o las dejas (la barra
+  ya no las trae delante; para eso está la tecla de invocar).
 - Lo instala `scripts/bc250_install_escritorio.sh [autostart]` en `~/.local/share/gta-escritorio/`
   (lanzador + compositor), con el acceso "Escritorio GTA" y, con `autostart`, el arranque al
   iniciar sesión. Mientras corre, el lanzador deja `SpatialWayland.escritorio` (marcador para el

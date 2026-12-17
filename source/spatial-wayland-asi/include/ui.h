@@ -63,7 +63,21 @@ struct PanelTask {
     std::wstring title;
 };
 
-enum class HitKind { None, Start, Window, MenuItem, Menu, Taskbar, Task, Pager, ShowDesktop, Section, Switch };
+// Estado de la bandeja del sistema (lo escribe el compositor en /dev/shm/gta_wayland_tray).
+struct TrayInfo {
+    bool valid = false;
+    int volume = -1;  // 0-150 (%)
+    bool muted = false;
+    int net = 0;      // 0 sin conexión, 1 cable, 2 Wi-Fi
+    std::wstring net_name;
+    int wifi_signal = 0;
+    bool bt_present = false;
+    bool bt_on = false;
+    std::wstring layout = L"es";
+};
+enum TrayItem { kTrayLayout = 0, kTrayBluetooth, kTrayNetwork, kTrayVolume, kTrayNotifications, kTrayItemCount };
+
+enum class HitKind { None, Start, Window, MenuItem, Menu, Taskbar, Task, Pager, ShowDesktop, Section, Switch, Tray, Play };
 struct Hit {
     HitKind kind = HitKind::None;
     // Window: slot. MenuItem: índice en la lista filtrada. Task: índice en tasks(). Pager y
@@ -89,6 +103,9 @@ public:
     bool plasma = false;
     const PanelInfo* panel = nullptr;
     int section = 0;  // menú: 0 = Favoritos, 1 = Todas las aplicaciones
+    const TrayInfo* tray = nullptr;
+    bool play_mode = false;  // botón "Jugar" activo
+    int notifications = 0;   // avisos recibidos (insignia de la campana)
 
     static constexpr int kCols = 6;
     const std::vector<PanelTask>& tasks() const { return tasks_; }
@@ -130,6 +147,8 @@ private:
     // Estilo Plasma
     Rect panel_, kickoff_, show_, pclock_, search_, list_, sidebar_, footer_switch_;
     Rect pager_[2];
+    Rect play_;
+    Rect tray_rects_[kTrayItemCount];
     Rect sections_[2];
     std::vector<Rect> task_rects_;
     std::vector<PanelTask> tasks_;

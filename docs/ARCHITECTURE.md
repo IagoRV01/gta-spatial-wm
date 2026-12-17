@@ -110,6 +110,11 @@ en el tema de iconos del usuario (kdeglobals [Icons] + `Inherits`). `SPAWN` `cod
 escritorio normal (el compositor ejecuta `GTA_WM_SWITCH_CMD`, por defecto `gta-escritorio normal`,
 que minimiza GTA con un script de KWin).
 
+**Bandeja** (`tray.rs`): un hilo consulta cada 2 s `wpctl get-volume @DEFAULT_AUDIO_SINK@`,
+`nmcli`, `bluetoothctl show` y la distribución (`GTA_WM_XKB_LAYOUT` o kxkbrc) y, si cambia, escribe
+`/dev/shm/gta_wayland_tray` (clave=valor: volume, muted, net, net_name, wifi_signal, bt_present,
+bt_on, layout). El plugin lo relee cada segundo. Las acciones llegan con el evento `TRAY`.
+
 ## Eventos (GTA → compositor)
 
 | type | nombre          | campos                                                    |
@@ -123,6 +128,7 @@ que minimiza GTA con un script de KWin).
 | 7    | CLOSE           | `slot` → `xdg_toplevel.close`                             |
 | 8    | RESIZE          | `slot`, `code` ancho px, `value` alto px                  |
 | 9    | POINTER_LEAVE   | —                                                         |
+| 10   | TRAY            | `code` 1 subir volumen / 2 bajar / 3 silenciar / 4 Bluetooth encender-apagar |
 
 ## Hilos dentro de GTA5.exe
 

@@ -150,6 +150,10 @@ private:
     void switch_to_normal();
     void toggle_show_desktop();
     void task_click(int index, int button);
+    void toggle_play_mode();
+    void read_tray();
+    // Escritorio GTA activo: barra fija, sin HUD ni tráfico (también al pulsar "Jugar").
+    bool session_active() const;
     void update_drag3d(float aspect, uint32_t held);
     void notify(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
@@ -228,4 +232,9 @@ private:
     uint32_t panel_gen_ = 0;
     uint32_t show_desktop_mask_ = 0;  // ventanas ocultadas por "mostrar escritorio"
     uint64_t last_clear_ms_ = 0;
+    ui::TrayInfo tray_info_;
+    uint64_t last_tray_ms_ = 0;
+    std::string last_notice_;
+    int notices_ = 0;
+    float rs_extra_ = 1.0f;  // escala física extra más allá del máximo de píxeles
 };

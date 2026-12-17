@@ -161,7 +161,11 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   acabar de cargar el juego a veces vuelve a poner al personaje de la historia ("player ped changed
   outside the plugin"): el vigilante reintenta `enter`. Portada de GTA desactivada en sus ajustes.
   Pinchar la portada con ydotool: activar antes la ventana (`gta-escritorio gta`) y clic lento
-  (`click 0x40`, pausa, `click 0x80`).
+  (`click 0x40`, pausa, `click 0x80`). Teclas con ydotool: mantener ~0.2 s (`key 110:1`, pausa,
+  `key 110:0`; `bc250_input.sh tap` es demasiado rápido para Insert). Los movimientos relativos
+  no siempre caen donde se espera: hacer una captura para localizar el cursor antes de arrastrar.
+  El botón Jugar solo sale del modo escritorio (`exit_desktop`); `session_active()` (barra, sin HUD,
+  sin tráfico) no depende de él.
 - Vista previa de la interfaz sin GTA: copiar el catálogo de la BC-250 (`debug/ui_names.txt` con
   los nombres de `0xB000` de la shm y `debug/ui_icons.bin` = `/dev/shm/gta_wayland_icons` con
   el compositor en marcha) y `python scripts/ui_preview.py frames/x.png debug/ui.png 1 "" item3`

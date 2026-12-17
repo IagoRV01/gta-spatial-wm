@@ -88,6 +88,11 @@ constexpr uint32_t kEvSpawn = 6;          // code=kSpawnTerminal
 constexpr uint32_t kEvClose = 7;          // slot
 constexpr uint32_t kEvResize = 8;         // slot, code=ancho px, value=alto px
 constexpr uint32_t kEvPointerLeave = 9;
+constexpr uint32_t kEvTray = 10;           // code = acción de la bandeja
+constexpr uint32_t kTrayVolumeUp = 1;
+constexpr uint32_t kTrayVolumeDown = 2;
+constexpr uint32_t kTrayMute = 3;
+constexpr uint32_t kTrayBluetooth = 4;
 
 constexpr uint32_t kSpawnTerminal = 0;
 

@@ -20,6 +20,8 @@ install -m 755 scripts/user/gta-escritorio "$D/gta-escritorio"
 # El binario puede estar en uso: copia y renombrado atómico.
 cp debug/cargo-target/release/gta-wayland-compositor "$D/.gta-wayland-compositor.nuevo"
 mv -f "$D/.gta-wayland-compositor.nuevo" "$D/gta-wayland-compositor"
+# Si ya corría, reinícialo para usar el binario nuevo (GTA se reconecta solo).
+systemctl --user try-restart gta-escritorio-compositor 2>/dev/null || true
 cat > "$APP" <<DESK
 [Desktop Entry]
 Type=Application
