@@ -178,7 +178,9 @@ pub struct IpcSlot {
     pub resize_edges: AtomicU32,
     /// xdg_toplevel.set_minimized.
     pub minimize_serial: AtomicU32,
-    pub reserved: [u8; 12],
+    /// Índice en el catálogo de aplicaciones de esta ventana (por su app_id), NO_SLOT si no.
+    pub app_index: AtomicU32,
+    pub reserved: [u8; 8],
 }
 
 #[repr(C)]
@@ -273,7 +275,8 @@ const _: () = {
     assert!(offset_of!(IpcSlot, resize_serial) == 488);
     assert!(offset_of!(IpcSlot, resize_edges) == 492);
     assert!(offset_of!(IpcSlot, minimize_serial) == 496);
-    assert!(offset_of!(IpcSlot, reserved) == 500);
+    assert!(offset_of!(IpcSlot, app_index) == 500);
+    assert!(offset_of!(IpcSlot, reserved) == 504);
 
     assert!(size_of::<IpcFrameHeader>() == FRAME_HEADER_SIZE);
     assert!(offset_of!(IpcFrameHeader, width) == 0);
@@ -529,6 +532,11 @@ impl IpcRegion {
         let generation = start.wrapping_add(1);
         seq.store(generation, Ordering::Release);
         generation
+    }
+
+    pub fn set_slot_app(&self, index: usize, app: Option<usize>) {
+        let v = app.map(|a| a as u32).unwrap_or(NO_SLOT);
+        self.slot(index).app_index.store(v, Ordering::Release);
     }
 
     /// Asigna el slot a una ventana nueva: incrementa la generación para que GTA

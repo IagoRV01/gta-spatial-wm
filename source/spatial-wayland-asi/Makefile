@@ -25,7 +25,7 @@ DXMATH_TAG := oct2024
 DXMATH_DIR ?= $(ROOT)/tools/DirectXMath
 
 SRCS := src/dllmain.cpp src/config.cpp src/ipc_client.cpp src/rage_math.cpp src/scene.cpp \
-        src/renderer.cpp src/input_bridge.cpp src/spatial_manager.cpp src/wallpaper.cpp src/ui.cpp
+        src/renderer.cpp src/input_bridge.cpp src/spatial_manager.cpp src/wallpaper.cpp src/ui.cpp src/depth_capture.cpp
 OBJS := $(SRCS:src/%.cpp=$(BUILD)/%.o)
 DEPS := $(OBJS:.o=.d)
 

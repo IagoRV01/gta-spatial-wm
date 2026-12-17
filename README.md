@@ -164,18 +164,20 @@ ya no abre el menú de interacción de Gori Online). Solo los mods que leen el t
 
 ### Modo escritorio: GTA es el escritorio (`[Desktop] Style=3d`, por defecto)
 
-Las ventanas siguen siendo paneles en el mundo de GTA y el juego se ve detrás, como el fondo de
-un escritorio. Al entrar en modo escritorio:
+Las ventanas son **objetos del mundo de GTA**: el personaje, los coches y los edificios que
+quedan delante las tapan (el plugin lee la profundidad de la escena del juego), tienen un marco
+oscuro y por detrás se ven como la trasera de un cartel (`[World] Occlusion=0` / `Bezel=0` para
+desactivarlo). Al entrar en modo escritorio:
 
 - Se oculta el **HUD de GTA** (radar, dinero, avisos, ayudas; `HideHud=0` lo deja) y vuelve al salir.
-- Abajo aparece una **barra de tareas** fija en pantalla, como la de Windows:
-  - **Inicio** (cuatro cuadrados): menú con todas las aplicaciones instaladas (las del menú de
-    KDE, también las flatpak) y un buscador: escribe para filtrar, flechas para elegir, Intro
-    para abrir, Esc para cerrar. La app se abre como ventana frente a tu personaje.
-  - Un botón por ventana: clic = darle el teclado (y traerla delante si no la tienes a la
-    vista); clic en la activa = minimizarla (desaparece del mundo); clic en una minimizada =
-    recuperarla; botón central = cerrarla.
-  - Reloj y avisos (los del feed de GTA salen aquí mientras dura el modo escritorio).
+- Abajo aparece un **dock** flotante centrado, con los iconos reales de las aplicaciones:
+  - **Inicio** (cuatro cuadrados): menú en cuadrícula con todas las aplicaciones instaladas
+    (las del menú de KDE, también flatpak) y buscador: escribe para filtrar, flechas para
+    elegir, Intro para abrir, Esc para cerrar. La app se abre como ventana frente a tu personaje.
+  - Un icono por ventana (pasa el cursor para ver su título): clic = darle el teclado (y
+    traerla delante si no la tienes a la vista); clic en la activa = minimizarla; clic en una
+    minimizada = recuperarla; botón central = cerrarla.
+  - Reloj a la derecha y avisos encima (los del feed de GTA mientras dura el modo escritorio).
 - El cursor se mueve 1:1 con el ratón; clic en una ventana del mundo para usarla.
 - Lo que dibujan otros mods con sus propios nativos (por ejemplo el HUD de depuración de
   GTAResort, F6) y el contador de FPS del **overlay de Steam** no se pueden ocultar desde el
@@ -237,6 +239,9 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
   las teclas en `INSERT/PAGEUP/PAGEDOWN/END` y el teclado del modo escritorio aislado de los mods
   (P y M escritas en una ventana no abren la pausa ni el menú de Gori Online). Instalado de forma
   permanente en esa instancia; carga en ~10 s tras `Creating threads`.
+- Ventanas como objetos del juego (2026-12-17): el personaje tapa la ventana que tiene detrás
+  (`frames/gta-110-oclusion.png`; profundidad MSAA x8 de la escena, invertida). Dock y menú
+  Inicio con iconos reales (`frames/gta-111…112`).
 - GTA como escritorio (2026-12-17, con los mods del usuario): HUD oculto, barra de tareas,
   menú Inicio con 69 apps y buscador ("dolph" → Intro abre Dolphin como panel 3D), minimizar
   desde la barra y volver al juego con el HUD intacto (capturas `frames/gta-104…109`).
@@ -248,9 +253,10 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
 
 ## 8. Límites conocidos
 
-- Las ventanas se dibujan **por encima del mundo**: desde el callback de Present no hay acceso
-  al buffer de profundidad del juego, así que los edificios no las tapan (entre ellas sí se
-  ordenan con profundidad propia).
+- La oclusión usa la profundidad de la escena que GTA deja en su depth buffer (se detecta
+  enganchando `OMSetRenderTargets`/`ClearDepthStencilView`). Con `CameraLatencyFrames` mal
+  ajustado los bordes del personaje pueden "temblar" un píxel al girar rápido. Lo
+  semitransparente (cristales, agua) no escribe profundidad y no tapa las ventanas.
 - Composición por CPU y solo `wl_shm`; máximo 8 ventanas de hasta 1920×1080.
 - Los menús desplegables se cierran al pulsar fuera; la navegación por teclado dentro de menús
   con *grab* depende de la aplicación.

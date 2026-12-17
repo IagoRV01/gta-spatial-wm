@@ -41,6 +41,8 @@ inline Vector3 get_final_rendered_cam_rot(int rotation_order) {
     return shv::invoke<Vector3>(0x5B4E4C817FCC2DFBull, rotation_order);
 }
 inline float get_final_rendered_cam_fov() { return shv::invoke<float>(0x80EC114669DAEFF4ull); }
+inline float get_final_rendered_cam_near_clip() { return shv::invoke<float>(0xD0082607100D7193ull); }
+inline float get_final_rendered_cam_far_clip() { return shv::invoke<float>(0xDFC8CBC606FDB0FCull); }
 inline bool is_screen_faded_in() { return shv::invoke<int>(0x5A859503B0C08678ull) != 0; }
 // Impiden que GTA active la cámara cinemática de inactividad (a pie / en vehículo).
 inline void invalidate_idle_cam() { shv::invoke<void>(0xF4F2C0D4EE209E20ull); }

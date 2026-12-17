@@ -115,6 +115,10 @@ void SpatialManager::read_camera() {
     const Vec3 rot = v3(gameplay ? nat::get_gameplay_cam_rot(2) : nat::get_final_rendered_cam_rot(2));
     const float fov = gameplay ? nat::get_gameplay_cam_fov() : nat::get_final_rendered_cam_fov();
     camera_ = camera_from_rotation(pos, rot, fov);
+    const float n = nat::get_final_rendered_cam_near_clip();
+    const float f = nat::get_final_rendered_cam_far_clip();
+    if (n > 0.001f && n < 10.0f) near_clip_ = n;
+    if (f > n + 1.0f && f < 1.0e7f) far_clip_ = f;
 }
 
 void SpatialManager::read_player() {
@@ -218,6 +222,7 @@ void SpatialManager::sample_slots(uint8_t* base, SlotSample* out) {
         o.resize_serial = load_acquire(&s->resize_serial);
         o.resize_edges = load_relaxed(&s->resize_edges);
         o.minimize_serial = load_acquire(&s->minimize_serial);
+        o.app_index = load_acquire(&s->app_index);
     }
 }
 
@@ -246,6 +251,7 @@ void SpatialManager::apply_samples(const SlotSample* samples) {
         }
         p.mapped = s.state == kSlotMapped;
         p.maximized = (s.flags & kSlotFlagMaximized) != 0;
+        p.app_index = s.app_index < kMaxApps ? int(s.app_index) : -1;
         if (s.move_serial != p.move_serial) {
             p.move_serial = s.move_serial;
             p.want_move = true;
@@ -672,8 +678,8 @@ void SpatialManager::handle_desktop() {
         const int steps = wheel_steps();
         if (steps != 0) {
             if (ui_bar_.menu_open && ui_hit.kind != ui::HitKind::None) {
-                ui_bar_.scroll += steps * 3;
-                ui_bar_.selected = std::clamp(ui_bar_.selected + steps * 3, 0, 100000);
+                ui_bar_.scroll += steps;
+                ui_bar_.selected = std::clamp(ui_bar_.selected + steps * ui::Taskbar::kCols, 0, 100000);
             } else if (target_.slot >= 0) {
                 ipc.push(kEvPointerAxis, uint32_t(target_.slot), 0, 0, 0, 0, float(steps));
             }
@@ -743,8 +749,12 @@ void SpatialManager::handle_menu_keys() {
         } else if (c == 0x08) {
             if (!ui_bar_.query.empty()) ui_bar_.query.pop_back();
         } else if (c == input_bridge::kTextUp) {
-            ui_bar_.selected = std::max(0, ui_bar_.selected - 1);
+            ui_bar_.selected = std::max(0, ui_bar_.selected - ui::Taskbar::kCols);
         } else if (c == input_bridge::kTextDown) {
+            ui_bar_.selected += ui::Taskbar::kCols;
+        } else if (c == input_bridge::kTextLeft) {
+            ui_bar_.selected = std::max(0, ui_bar_.selected - 1);
+        } else if (c == input_bridge::kTextRight) {
             ui_bar_.selected += 1;
         } else if (c >= 0x20 && ui_bar_.query.size() < 40) {
             ui_bar_.query.push_back(c);
@@ -836,6 +846,35 @@ void SpatialManager::read_apps() {
     }
 }
 
+// Iconos que rasteriza el compositor (/dev/shm/gta_wayland_icons, visto por la unidad Z: de Wine).
+void SpatialManager::read_icons() {
+    if (app_gen_ == 0) return;
+    FILE* f = std::fopen("Z:\\dev\\shm\\gta_wayland_icons", "rb");
+    if (!f) return;
+    uint32_t head[4] = {};
+    std::vector<ui::Icon> icons;
+    bool ok = std::fread(head, sizeof(head), 1, f) == 1 && std::memcmp(head, "GTIC", 4) == 0 && head[1] == app_gen_ &&
+              head[3] == uint32_t(ui::kIconSize) && head[2] <= kMaxApps;
+    if (ok) {
+        std::vector<uint8_t> flags(head[2]);
+        ok = head[2] == 0 || std::fread(flags.data(), 1, flags.size(), f) == flags.size();
+        const size_t n = size_t(ui::kIconSize) * ui::kIconSize;
+        for (uint32_t i = 0; ok && i < head[2]; ++i) {
+            ui::Icon px(n);
+            ok = std::fread(px.data(), 4, n, f) == n;
+            if (!flags[i]) px.clear();
+            icons.push_back(std::move(px));
+        }
+    }
+    std::fclose(f);
+    if (!ok) return;  // aún de otra generación: se reintenta
+    app_icons_ = std::move(icons);
+    icons_gen_ = app_gen_;
+    int with_icon = 0;
+    for (const auto& ic : app_icons_) with_icon += ic.empty() ? 0 : 1;
+    log_line("Iconos de aplicaciones: %d de %u", with_icon, unsigned(app_icons_.size()));
+}
+
 void SpatialManager::update_taskbar() {
     ui_bar_.shown = desktop_ && !flat_ && ready_;
     ui_bar_.screen_w = int(screen_w());
@@ -846,7 +885,10 @@ void SpatialManager::update_taskbar() {
             last_apps_ms_ = now;
             read_apps();
         }
-        ui_bar_.apps = app_names_;
+        if (icons_gen_ != app_gen_) read_icons();
+        ui_bar_.apps = &app_names_;
+        ui_bar_.icons = &app_icons_;
+        ui_bar_.apps_generation = app_gen_ ^ (icons_gen_ << 16);
         ui_bar_.windows.clear();
         const uint32_t key = input_bridge::key_target();
         for (uint32_t i = 0; i < kMaxSlots; ++i) {
@@ -855,6 +897,7 @@ void SpatialManager::update_taskbar() {
             ui::TaskWindow w;
             w.slot = i;
             w.title = ui::widen(p.title);
+            w.app = p.app_index;
             w.focused = key == i && !p.minimized;
             w.minimized = p.minimized;
             ui_bar_.windows.push_back(std::move(w));
@@ -948,6 +991,8 @@ void SpatialManager::publish_snapshot() {
     SceneSnapshot snap;
     snap.desktop_mode = desktop_;
     snap.camera = camera_;
+    snap.near_clip = near_clip_;
+    snap.far_clip = far_clip_;
     if (desktop_ && flat_ && ready_) {
         snap.flat_desktop = true;
         snap.taskbar_height = kTaskbarHeight;

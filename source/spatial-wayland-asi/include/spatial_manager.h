@@ -46,6 +46,7 @@ struct PanelState {
     bool want_move = false;
     bool want_minimize = false;
     uint32_t want_resize_edges = 0;
+    int app_index = -1;  // aplicación del catálogo (icono de la barra de tareas)
 };
 
 class SpatialManager {
@@ -82,6 +83,7 @@ private:
         uint32_t resize_serial = 0;
         uint32_t resize_edges = 0;
         uint32_t minimize_serial = 0;
+        uint32_t app_index = 0xFFFFFFFFu;
     };
     // Rectángulo de una ventana en el escritorio plano (píxeles) y su escala efectiva.
     struct DeskRect {
@@ -142,6 +144,8 @@ private:
 
     PanelState panels_[gtwl::kMaxSlots];
     CameraBasis camera_{};
+    float near_clip_ = 0.15f;
+    float far_clip_ = 10000.0f;
     int ped_ = 0;
     int vehicle_ = 0;
     bool in_vehicle_ = false;
@@ -186,7 +190,10 @@ private:
     // Barra de tareas del modo escritorio 3D
     ui::Taskbar ui_bar_;
     std::vector<std::wstring> app_names_;
+    std::vector<ui::Icon> app_icons_;
     uint32_t app_gen_ = 0;
+    uint32_t icons_gen_ = 0;
+    void read_icons();
     uint64_t last_apps_ms_ = 0;
     uint32_t key_before_menu_ = gtwl::kNoSlot;
 };

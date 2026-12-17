@@ -11,6 +11,7 @@
 #include "ipc_client.h"
 #include "rage_math.h"
 #include "shaders.hlsl.inc"
+#include "depth_capture.h"
 #include "wallpaper.h"
 
 using namespace DirectX;
@@ -38,6 +39,9 @@ struct alignas(16) PanelConstants {
     float tex_size[4];
     float border[4];
     float misc[4];
+    XMFLOAT4X4 world;
+    float cam_fwd[4];
+    float depth[4];
 };
 static_assert(sizeof(PanelConstants) % 16 == 0, "cbuffer debe ser múltiplo de 16 bytes");
 
@@ -170,9 +174,12 @@ pD3DCompile load_d3dcompile() {
     return nullptr;
 }
 
-bool compile(pD3DCompile fn, const char* entry, const char* target, ID3DBlob** out) {
+bool compile(pD3DCompile fn, const char* entry, const char* target, ID3DBlob** out, unsigned depth_samples = 1) {
     ID3DBlob* errors = nullptr;
-    HRESULT hr = fn(kSpatialShaderSource, sizeof(kSpatialShaderSource) - 1, "SpatialWayland.hlsl", nullptr, nullptr,
+    char samples[8];
+    std::snprintf(samples, sizeof(samples), "%u", depth_samples);
+    const D3D_SHADER_MACRO defines[] = {{"DEPTH_MS", samples}, {nullptr, nullptr}};
+    HRESULT hr = fn(kSpatialShaderSource, sizeof(kSpatialShaderSource) - 1, "SpatialWayland.hlsl", defines, nullptr,
                     entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, out, &errors);
     if (FAILED(hr)) {
         log_line("D3DCompile %s (%s) falló 0x%08lx: %s", entry, target, static_cast<unsigned long>(hr),
@@ -352,6 +359,9 @@ void Renderer::release_slot(GpuSlot& s) {
 
 void Renderer::release_all() {
     wallpaper::release_gpu();
+    depth_capture::release();
+    safe_release(ps_ms_);
+    ps_ms_samples_ = 0;
     for (auto& u : ui_) {
         safe_release(u.srv);
         safe_release(u.texture);
@@ -542,13 +552,68 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
         }
     };
 
+    // Profundidad de la escena de GTA: el mundo tapa los paneles (personaje, coches, edificios).
+    ID3D11ShaderResourceView* scene_depth = depth_capture::srv();
+    const unsigned samples = depth_capture::sample_count();
+    if (scene_depth && samples > 1 && ps_ms_samples_ != samples) {
+        safe_release(ps_ms_);
+        ps_ms_samples_ = samples;
+        if (pD3DCompile fn = load_d3dcompile()) {
+            ID3DBlob* blob = nullptr;
+            if (compile(fn, "PSMain", "ps_4_1", &blob, samples)) {
+                device_->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &ps_ms_);
+                log_line("Shader de oclusión MSAA x%u %s", samples, ps_ms_ ? "listo" : "falló");
+            }
+            safe_release(blob);
+        }
+    }
+    const bool occlude = scene_depth && config().occlusion && (samples <= 1 || ps_ms_);
+    if (occlude) {
+        if (samples > 1) c->PSSetShader(ps_ms_, nullptr, 0);
+        c->PSSetShaderResources(1, 1, &scene_depth);
+    }
+    auto set_depth = [&](PanelConstants& pc, const XMMATRIX& world) {
+        XMStoreFloat4x4(&pc.world, world);
+        pc.cam_fwd[0] = snap.camera.forward.x;
+        pc.cam_fwd[1] = snap.camera.forward.y;
+        pc.cam_fwd[2] = snap.camera.forward.z;
+        pc.depth[0] = snap.near_clip;
+        pc.depth[1] = snap.far_clip;
+        pc.depth[2] = occlude ? 1.0f : 0.0f;
+        pc.depth[3] = depth_capture::reversed() ? 1.0f : 0.0f;
+    };
+
     c->OMSetDepthStencilState(depth_on_, 0);
     for (uint32_t k = 0; k < count; ++k) {
         const PanelView& p = snap.panels[order[k]];
         const GpuSlot& g = slots_[p.slot];
+        if (cfg.bezel) {
+            // Marco: una placa oscura algo mayor y un poco por detrás, como la carcasa de una
+            // pantalla o de un cartel del juego.
+            PanelBasis frame = p.basis;
+            const float border = std::max(0.02f, p.basis.width_m * 0.012f);
+            frame.width_m += border * 2.0f;
+            frame.height_m += border * 2.0f;
+            frame.center = frame.center - frame.normal * 0.012f;
+            const XMMATRIX fw = panel_world_matrix_camera_relative(frame, snap.camera.pos);
+            PanelConstants fc = {};
+            XMStoreFloat4x4(&fc.wvp, XMMatrixMultiply(fw, view_proj));
+            fc.params[2] = 4.0f;
+            fc.tex_size[0] = frame.width_m * 100.0f;
+            fc.tex_size[1] = frame.height_m * 100.0f;
+            fc.border[0] = 0.06f; fc.border[1] = 0.065f; fc.border[2] = 0.075f; fc.border[3] = 1.0f;
+            fc.misc[1] = border * 100.0f;
+            set_depth(fc, fw);
+            write_constants(fc);
+            ID3D11ShaderResourceView* null_srv = nullptr;
+            c->PSSetShaderResources(0, 1, &null_srv);
+            c->Draw(4, 0);
+        }
         PanelConstants pc = {};
         const XMMATRIX world = panel_world_matrix_camera_relative(p.basis, snap.camera.pos);
         XMStoreFloat4x4(&pc.wvp, XMMatrixMultiply(world, view_proj));
+        set_depth(pc, world);
+        pc.misc[3] = 1.0f;  // panel 3D: trasera opaca
         pc.cursor[0] = p.cursor_u;
         pc.cursor[1] = p.cursor_v;
         pc.cursor[2] = cfg.cursor_scale;
@@ -570,6 +635,11 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
         c->PSSetShaderResources(0, 1, &g.srv);
         c->Draw(4, 0);
         ++stats_drawn_;
+    }
+    if (occlude) {
+        if (samples > 1) c->PSSetShader(ps_, nullptr, 0);
+        ID3D11ShaderResourceView* null_srv = nullptr;
+        c->PSSetShaderResources(1, 1, &null_srv);
     }
 
     // Diagnóstico cada ~5 s: dónde cae el centro del primer panel en clip space.
@@ -861,6 +931,7 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
         back_buffer->Release();
         return;
     }
+    depth_capture::on_present(device_, context_, bb.Width, bb.Height);
     g_screen_aspect.store(float(bb.Width) / float(bb.Height), std::memory_order_relaxed);
     g_screen_width.store(bb.Width, std::memory_order_relaxed);
     g_screen_height.store(bb.Height, std::memory_order_relaxed);
@@ -908,10 +979,15 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
         return;
     }
 
+    // Nuestras llamadas pasan por los ganchos de profundidad: que no cuenten.
+    depth_capture::set_internal(true);
     StateBackup backup;
     backup.capture(context_);
     if (snap.flat_desktop) draw_desktop(snap, rtv, bb.Width, bb.Height, srgb);
     else draw_scene(snap, rtv, bb.Width, bb.Height);
+    ID3D11ShaderResourceView* null_srvs[2] = {nullptr, nullptr};
+    context_->PSSetShaderResources(0, 2, null_srvs);
     backup.restore(context_);
+    depth_capture::set_internal(false);
     rtv->Release();
 }

@@ -164,7 +164,8 @@ struct GtwlSlot {
     uint32_t resize_serial;         // 488 xdg_toplevel.resize (arrastrar un borde)
     uint32_t resize_edges;          // 492 bordes de la última petición (kEdge*)
     uint32_t minimize_serial;       // 496 xdg_toplevel.set_minimized
-    uint8_t reserved[12];           // 500
+    uint32_t app_index;             // 500 aplicación del catálogo (por app_id) o kNoSlot
+    uint8_t reserved[8];            // 504
 };
 
 struct GtwlFrameHeader {
@@ -252,7 +253,8 @@ static_assert(offsetof(GtwlSlot, move_serial) == 484);
 static_assert(offsetof(GtwlSlot, resize_serial) == 488);
 static_assert(offsetof(GtwlSlot, resize_edges) == 492);
 static_assert(offsetof(GtwlSlot, minimize_serial) == 496);
-static_assert(offsetof(GtwlSlot, reserved) == 500);
+static_assert(offsetof(GtwlSlot, app_index) == 500);
+static_assert(offsetof(GtwlSlot, reserved) == 504);
 
 static_assert(sizeof(GtwlFrameHeader) == kFrameHeaderSize);
 static_assert(offsetof(GtwlFrameHeader, width) == 0);

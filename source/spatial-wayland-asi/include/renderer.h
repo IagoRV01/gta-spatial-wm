@@ -57,6 +57,8 @@ private:
     ID3D11DeviceContext* context_ = nullptr;
     ID3D11VertexShader* vs_ = nullptr;
     ID3D11PixelShader* ps_ = nullptr;
+    ID3D11PixelShader* ps_ms_ = nullptr;  // variante con profundidad MSAA de la escena
+    unsigned ps_ms_samples_ = 0;
     ID3D11InputLayout* layout_ = nullptr;
     ID3D11Buffer* vertex_buffer_ = nullptr;
     ID3D11Buffer* constant_buffer_ = nullptr;

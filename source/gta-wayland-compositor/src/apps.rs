@@ -11,9 +11,23 @@ pub const MAX_APPS: usize = 160;
 pub struct AppEntry {
     pub name: String,
     pub exec: String,
+    /// Valor de `Icon=` (nombre del tema o ruta).
+    pub icon: String,
+    /// Identificadores en minúsculas para casar ventanas (app_id) con su aplicación:
+    /// nombre del .desktop, StartupWMClass y nombre del ejecutable.
+    pub ids: Vec<String>,
 }
 
-fn data_dirs() -> Vec<PathBuf> {
+/// Índice de la aplicación de una ventana según su app_id de xdg_toplevel.
+pub fn match_app(apps: &[AppEntry], app_id: &str) -> Option<usize> {
+    let id = app_id.to_lowercase();
+    if id.is_empty() {
+        return None;
+    }
+    apps.iter().position(|a| a.ids.iter().any(|x| *x == id))
+}
+
+pub fn data_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let home = std::env::var("HOME").unwrap_or_default();
     let data_home = std::env::var("XDG_DATA_HOME")
@@ -57,6 +71,7 @@ fn parse(path: &Path) -> Option<AppEntry> {
     let text = fs::read_to_string(path).ok()?;
     let mut in_entry = false;
     let (mut name, mut name_es, mut exec) = (None, None, None);
+    let (mut icon, mut wm_class) = (String::new(), None::<String>);
     let mut kind_ok = false;
     for line in text.lines() {
         let line = line.trim();
@@ -78,6 +93,8 @@ fn parse(path: &Path) -> Option<AppEntry> {
                 }
             }
             "Exec" => exec = Some(value.to_string()),
+            "Icon" => icon = value.to_string(),
+            "StartupWMClass" => wm_class = Some(value.to_lowercase()),
             "NoDisplay" | "Hidden" | "Terminal" if value.eq_ignore_ascii_case("true") => return None,
             "OnlyShowIn" if !value.split(';').any(|d| d == "KDE") => return None,
             "NotShowIn" if value.split(';').any(|d| d == "KDE") => return None,
@@ -92,7 +109,17 @@ fn parse(path: &Path) -> Option<AppEntry> {
         return None;
     }
     let name = name_es.or(name)?;
-    Some(AppEntry { name, exec })
+    let mut ids = Vec::new();
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        ids.push(stem.to_lowercase());
+    }
+    ids.extend(wm_class);
+    if let Some(first) = exec.split_whitespace().next() {
+        if let Some(base) = first.rsplit('/').next() {
+            ids.push(base.to_lowercase());
+        }
+    }
+    Some(AppEntry { name, exec, icon, ids })
 }
 
 /// Aplicaciones visibles, sin duplicados (gana la primera carpeta: la del usuario) y

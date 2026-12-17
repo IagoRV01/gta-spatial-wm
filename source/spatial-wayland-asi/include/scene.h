@@ -45,6 +45,8 @@ struct SceneSnapshot {
     bool valid = false;
     bool desktop_mode = false;
     CameraBasis camera;
+    float near_clip = 0.15f;  // planos de la cámara del juego (profundidad de la escena)
+    float far_clip = 10000.0f;
     uint32_t panel_count = 0;
     PanelView panels[gtwl::kMaxSlots];
     bool screen_cursor_visible = false;

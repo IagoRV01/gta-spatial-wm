@@ -1,8 +1,8 @@
-// ui.h — interfaz 2D en pantalla del modo escritorio: barra de tareas (Inicio, una entrada por
-// ventana, reloj, avisos) y menú Inicio con las aplicaciones del compositor.
+// ui.h — interfaz 2D en pantalla del modo escritorio: dock flotante (Inicio + una entrada por
+// ventana con su icono), reloj, avisos, tooltip y menú Inicio en cuadrícula con buscador.
 //
-// El hilo de script dibuja por software (rectángulos propios + texto con GDI) en capas de
-// píxeles y las publica; el hilo de render las sube como texturas solo cuando cambian.
+// El hilo de script dibuja por software (formas propias + texto con GDI + iconos que rasteriza
+// el compositor) en capas de píxeles y las publica; el render las sube solo cuando cambian.
 #pragma once
 
 #include <windows.h>
@@ -14,7 +14,7 @@
 namespace ui {
 
 // ---- Capas publicadas (script -> render) ----
-enum LayerId { kLayerTaskbar = 0, kLayerMenu = 1, kLayerToast = 2, kLayerCount = 3 };
+enum LayerId { kLayerDock = 0, kLayerClock, kLayerMenu, kLayerToast, kLayerTooltip, kLayerCount };
 
 struct Layer {
     int x = 0, y = 0, w = 0, h = 0;   // en píxeles del back buffer
@@ -23,15 +23,17 @@ struct Layer {
 };
 
 // Hilo de render: copia la capa si su versión cambió respecto a `version` (la actualiza).
-// Devuelve true si hubo cambio. `visible_out` indica si debe dibujarse.
 bool fetch_layer(int id, uint64_t& version, Layer& out);
 bool layer_visible(int id);
-bool any_visible();
 
-// ---- Barra de tareas ----
+// Icono de aplicación: kIconSize² píxeles BGRA premultiplicados (vacío = sin icono).
+constexpr int kIconSize = 48;
+using Icon = std::vector<uint32_t>;
+
 struct TaskWindow {
     uint32_t slot = 0;
     std::wstring title;
+    int app = -1;  // índice del catálogo (para el icono)
     bool focused = false;
     bool minimized = false;
 };
@@ -39,30 +41,30 @@ struct TaskWindow {
 enum class HitKind { None, Start, Window, MenuItem, Menu, Taskbar };
 struct Hit {
     HitKind kind = HitKind::None;
-    int index = -1;  // slot (Window) o índice de entrada del menú (MenuItem; 0 = Terminal)
+    int index = -1;  // slot (Window) o índice en la lista filtrada (MenuItem; -1 en la lista = Terminal)
 };
 
 class Taskbar {
 public:
     // Estado de entrada (lo rellena SpatialManager en cada tick).
     int screen_w = 1920, screen_h = 1080;
-    bool shown = false;           // barra visible (modo escritorio)
+    bool shown = false;
     bool menu_open = false;
-    std::wstring query;           // texto del buscador
-    int scroll = 0;               // primera fila visible de la lista
-    int selected = 0;             // fila seleccionada con el teclado (en la lista filtrada)
+    std::wstring query;
+    int scroll = 0;     // primera fila visible de la cuadrícula
+    int selected = 0;   // entrada seleccionada con el teclado (lista filtrada)
     std::vector<TaskWindow> windows;
-    std::vector<std::wstring> apps;  // catálogo del compositor
+    const std::vector<std::wstring>* apps = nullptr;
+    const std::vector<Icon>* icons = nullptr;  // mismo índice que apps
+    uint32_t apps_generation = 0;
     Hit hover;
 
-    static constexpr int kHeight = 48;
+    static constexpr int kCols = 6;
 
-    // Recalcula, redibuja (solo si algo cambió) y publica las capas.
     void update();
     Hit hit(int mx, int my) const;
-    // Entradas filtradas del menú: índice 0 = Terminal (-1 como app), luego índices de `apps`.
+    // Lista filtrada: -1 = Terminal, el resto índices de `apps`.
     const std::vector<int>& filtered() const { return filtered_; }
-    int visible_rows() const;
     void toast(const char* utf8, uint64_t now_ms);
 
 private:
@@ -72,16 +74,21 @@ private:
     };
     void layout();
     void filter();
-    void draw_taskbar();
+    int visible_rows() const;
+    void draw_dock();
+    void draw_clock();
     void draw_menu();
     void draw_toast();
+    void draw_tooltip();
     uint64_t state_hash() const;
+    const Icon* icon_of(int app) const;
 
-    Rect bar_, start_, menu_, list_, clock_;
-    std::vector<Rect> window_buttons_;
+    Rect dock_, start_, clock_, menu_, grid_;
+    std::vector<Rect> items_;  // botones de ventana (mismo orden que windows)
     std::vector<int> filtered_;
     std::wstring last_query_;
     size_t last_app_count_ = 0;
+    uint32_t last_generation_ = 0;
     uint64_t last_hash_ = 0;
     bool published_ = false;
     std::wstring toast_text_;

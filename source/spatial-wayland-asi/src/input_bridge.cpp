@@ -179,6 +179,8 @@ LRESULT CALLBACK capture_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (desktop && !up && g_text_capture.load(std::memory_order_acquire)) {
                 if (vk == VK_UP) push_text(kTextUp);
                 else if (vk == VK_DOWN) push_text(kTextDown);
+                else if (vk == VK_LEFT) push_text(kTextLeft);
+                else if (vk == VK_RIGHT) push_text(kTextRight);
             }
             if (desktop || (up && g_captured_down[vk])) {
                 g_captured_down[vk] = !up;

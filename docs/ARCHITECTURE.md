@@ -95,6 +95,12 @@ flatpak; sin `NoDisplay`/`Hidden`/`Terminal`; nombre en español si lo hay) al a
 minuto. GTA lanza con `SPAWN` `code` 1, `value` = índice y `slot` = generación (si no coincide,
 el compositor no lanza nada).
 
+**Iconos**: el compositor (`icons.rs`) busca el `Icon=` de cada app en hicolor/breeze/Adwaita/
+pixmaps, lo rasteriza a 48×48 (PNG con tiny-skia, SVG con resvg) y escribe
+`/dev/shm/gta_wayland_icons` ("GTIC", generación del catálogo, número, tamaño, flags, píxeles
+BGRA). El plugin lo lee por `Z:\dev\shm\...`. `Slot.app_index` (500) dice qué app es cada
+ventana (por su `app_id`).
+
 ## Eventos (GTA → compositor)
 
 | type | nombre          | campos                                                    |
@@ -115,6 +121,7 @@ el compositor no lanza nada).
 |---|---|---|
 | Script (fibra de ScriptHookV) | nativos de cámara/jugador, raycast, teclas F, colocación, eventos de ratón | metadatos, bloque de colocación, cola |
 | Render (callback de Present) | consume el triple buffer, sube texturas, dibuja (paneles 3D o el escritorio plano: fondo, ventanas, barra de tareas), latido | `consumer_front`, `client_heartbeat` |
+| Render: captura de profundidad (`depth_capture.cpp`) | ganchos en la vtable del contexto D3D11 (inmediato y diferido) cuentan los usos de cada depth-stencil; en Present se elige el del tamaño de pantalla más usado (media móvil) y se lee con una SRV (`Texture2DMS` si hay MSAA). El shader de paneles descarta lo que queda detrás de la escena (profundidad invertida, near/far de `GET_FINAL_RENDERED_CAM_*_CLIP`) | vtables de `ID3D11DeviceContext` |
 | Script: interfaz 2D (`ui.cpp`) | barra de tareas, menú Inicio y avisos dibujados por software (rectángulos propios + texto GDI), publicados como capas BGRA que el render sube solo cuando cambian | capas `ui::Layer` |
 | Carga del fondo (hilo propio, una vez) | lee el fondo de KDE (`plasma-org.kde.plasma.desktop-appletsrc` por la unidad `Z:`), lo decodifica con WIC y lo escala | píxeles en RAM; la textura la crea el render |
 | Ventana (callback de teclado de ScriptHookV + subclase propia de la ventana `grcWindow`) | detecta las teclas de `[Hotkeys]`; en modo escritorio la subclase se queda `WM_KEY*`/`WM_CHAR` antes que ScriptHookV (otros mods no los ven) y los reenvía; lee (sin consumir) `WM_INPUT` para el cursor 1:1 y los clics rápidos | cola, acumuladores de ratón |

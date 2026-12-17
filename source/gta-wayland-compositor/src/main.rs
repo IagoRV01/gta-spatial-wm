@@ -6,6 +6,7 @@
 //! Es independiente del juego: si GTA se cierra, las aplicaciones siguen vivas.
 
 mod apps;
+mod icons;
 mod input;
 mod ipc;
 mod wayland;
@@ -197,6 +198,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     })?;
     drop(event_loop);
     drop(state);
+    icons::remove_file();
     if let Err(err) = std::fs::remove_file(SHM_PATH) {
         warn!(%err, "no se pudo borrar {SHM_PATH}");
     }

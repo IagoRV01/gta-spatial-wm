@@ -11,10 +11,18 @@ cbuffer PanelConstants : register(b0)
     float4 g_tex_size; // xy = tamaño de la textura en píxeles, zw = 1/tamaño
     float4 g_border;   // color del borde / relleno (premultiplicado en el shader)
     float4 g_misc;     // x = margen de sombra px, y = radio de esquinas px, z = grosor del borde px
+    row_major float4x4 g_world;  // mundo relativo a la cámara (paneles 3D)
+    float4 g_cam_fwd;  // xyz = adelante de la cámara
+    float4 g_depth;    // x = near, y = far, z = 1 si se ocluye con la escena, w = 1 si invertida
 };
 
 Texture2D g_texture : register(t0);
 SamplerState g_sampler : register(s0);
+#if DEPTH_MS > 1
+Texture2DMS<float, DEPTH_MS> g_scene_depth : register(t1);
+#else
+Texture2D<float> g_scene_depth : register(t1);
+#endif
 
 struct VSInput
 {
@@ -26,6 +34,7 @@ struct PSInput
 {
     float4 pos : SV_POSITION;
     float2 uv  : TEXCOORD0;
+    float view_z : TEXCOORD1;  // profundidad lineal (m) del fragmento en la vista
 };
 
 PSInput VSMain(VSInput input)
@@ -33,7 +42,22 @@ PSInput VSMain(VSInput input)
     PSInput o;
     o.pos = mul(float4(input.pos, 1.0f), g_wvp);
     o.uv = input.uv;
+    o.view_z = dot(mul(float4(input.pos, 1.0f), g_world).xyz, g_cam_fwd.xyz);
     return o;
+}
+
+// Profundidad lineal (m) de la escena de GTA en este píxel.
+float scene_view_z(int2 px)
+{
+#if DEPTH_MS > 1
+    float d = g_scene_depth.Load(px, 0);
+#else
+    float d = g_scene_depth.Load(int3(px, 0));
+#endif
+    float n = g_depth.x, f = g_depth.y;
+    if (g_depth.w > 0.5f)
+        return n * f / max(d * (f - n) + n, 1e-6f);
+    return n * f / max(f - d * (f - n), 1e-6f);
 }
 
 // Distancia con signo (en píxeles de cursor) al triángulo de la flecha; > 0 dentro.
@@ -68,9 +92,21 @@ float round_box(float2 p, float2 half_size, float r)
     return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - r;
 }
 
-float4 PSMain(PSInput input) : SV_TARGET
+float4 PSMain(PSInput input, bool front : SV_IsFrontFace) : SV_TARGET
 {
+    // Oclusión con el mundo: lo que GTA dibujó delante (personaje, coches, edificios) tapa
+    // el panel como a cualquier objeto del juego.
+    if (g_depth.z > 0.5f)
+    {
+        float zs = scene_view_z(int2(input.pos.xy));
+        float zp = input.view_z;
+        if (zs < zp - max(0.03f, zp * 0.004f))
+            discard;
+    }
     uint mode = (uint)(g_params.z + 0.5f);
+    // Modo 5: panel 3D visto por detrás (la trasera de un cartel, no la imagen espejada).
+    if (mode == 0u && g_misc.w > 0.5f && !front)
+        return float4(0.085f, 0.09f, 0.10f, 1.0f);
     // Modo 1: cursor en pantalla (fuera de cualquier ventana). La UV (0,0) es el punto activo.
     if (mode == 1u)
     {

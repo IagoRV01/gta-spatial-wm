@@ -12,6 +12,7 @@
 #include "ipc_client.h"
 #include "renderer.h"
 #include "shv.h"
+#include "depth_capture.h"
 #include "spatial_manager.h"
 
 namespace {
@@ -47,6 +48,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved
             shv_scriptUnregister(g_module);
             if (reserved == nullptr) {
                 input_bridge::remove_keyboard_capture();
+                depth_capture::uninstall();
                 // Descarga explícita (no fin de proceso): espera a que termine un Present
                 // en curso antes de liberar recursos GPU y el mapeo IPC.
                 for (int i = 0; i < 200 && Renderer::instance().in_flight() > 0; ++i) Sleep(1);

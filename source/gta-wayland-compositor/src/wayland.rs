@@ -254,6 +254,7 @@ impl GtaWm {
         let (title, app_id) = toplevel_title_app_id(&toplevel);
         self.ipc.slot_assign(index);
         self.ipc.write_meta(index, &title, &app_id, 0, 0, 0);
+        self.ipc.set_slot_app(index, crate::apps::match_app(&self.apps, &app_id));
         info!(slot = index, %title, %app_id, "ventana asignada a slot");
         self.slots[index] = Some(WindowSlot {
             toplevel,
@@ -290,6 +291,7 @@ impl GtaWm {
     pub fn refresh_slot_meta(&mut self, index: usize) {
         if let Some(slot) = self.slots[index].as_ref() {
             let flags = if slot.maximized { SLOT_FLAG_MAXIMIZED } else { 0 };
+            self.ipc.set_slot_app(index, crate::apps::match_app(&self.apps, &slot.app_id));
             self.ipc.write_meta(
                 index,
                 &slot.title,
@@ -361,7 +363,11 @@ impl GtaWm {
             let names: Vec<String> = apps.iter().map(|a| a.name.clone()).collect();
             self.apps_generation = self.ipc.write_app_table(&names);
             info!(count = apps.len(), "catálogo de aplicaciones publicado");
+            crate::icons::write_file(self.apps_generation, &apps);
             self.apps = apps;
+            for i in 0..MAX_SLOTS {
+                self.refresh_slot_meta(i);
+            }
         }
     }
 

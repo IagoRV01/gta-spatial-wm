@@ -30,6 +30,10 @@ struct Config {
     bool desktop_flat = false;
     // HideHud=1: oculta el HUD de GTA (radar, avisos, ayudas) mientras dura el modo escritorio.
     bool hide_hud = true;
+    // [World]: Occlusion=1 — el mundo de GTA tapa las ventanas (profundidad de la escena).
+    // Bezel=1 — marco oscuro alrededor de cada ventana, como una pantalla o cartel del juego.
+    bool occlusion = true;
+    bool bezel = true;
     // Wallpaper=auto (fondo de KDE Plasma de la pantalla principal), none (degradado) o una
     // ruta de imagen PNG/JPEG/BMP (Windows o Z:\ruta\linux).
     char wallpaper[MAX_PATH] = "auto";

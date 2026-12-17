@@ -148,6 +148,13 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   ["drive_c/users/steamuser/Documents/Rockstar Games/GTA V"]}'`), copiar con
   `cp -a --reflink=always` `271590-mods/files` y `prefix/0` (btrfs: instantáneo, sin espacio),
   `GTA_INSTANCE=X scripts/bc250_gta.sh ...`, y al final `ludora test_instance_delete 271590 name=X`.
+- Vista previa de la interfaz sin GTA: copiar el catálogo de la BC-250 (`debug/ui_names.txt` con
+  los nombres de `0xB000` de la shm y `debug/ui_icons.bin` = `/dev/shm/gta_wayland_icons` con
+  el compositor en marcha) y `python scripts/ui_preview.py frames/x.png debug/ui.png 1 "" item3`
+  (compila `src/ui.cpp` con MinGW y compone las capas sobre la captura).
+- Oclusión: la profundidad buena es la MSAA x8 (formato 19 = R32G8X24, ~25 usos/frame); hay
+  otra 1920×1080 sin MSAA con 1 uso que no sirve. El log dice cuál se eligió.
+- A veces GTA abre la portada (landing page) en vez de entrar directo: clic en STORY MODE.
 - Modo escritorio por defecto = `Style=3d` (GTA como escritorio, barra de tareas tipo Windows,
   HUD oculto solo en modo escritorio). El usuario rechazó el escritorio plano con fondo
   (`Style=flat`), que queda como opción. Para probar el menú: entrar en modo escritorio, cursor

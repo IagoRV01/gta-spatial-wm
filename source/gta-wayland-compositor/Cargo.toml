@@ -19,6 +19,10 @@ xkbcommon = "0.8"
 memmap2 = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Iconos de las aplicaciones (SVG de los temas de KDE y PNG) para el menú Inicio de GTA.
+resvg = { version = "0.45", default-features = false }
+# Misma versión que usa resvg; solo para activar la lectura de PNG.
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 
 [profile.release]
 opt-level = 3
