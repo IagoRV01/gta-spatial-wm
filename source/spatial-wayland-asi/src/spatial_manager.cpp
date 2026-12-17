@@ -296,6 +296,7 @@ void SpatialManager::on_slot_closed(uint32_t index) {
         wm_drag_ = WmDrag::None;
         wm_slot_ = -1;
     }
+    if (drag3d_slot_ == i) drag3d_slot_ = -1;
     if (desktop_ && flat_) {
         // El escritorio plano sigue abierto aunque no queden ventanas.
         if (input_bridge::key_target() == index) desk_focus(top_visible(i));
@@ -549,6 +550,10 @@ void SpatialManager::exit_desktop(bool announce) {
     motion_slot_ = -1;
     drag_slot_ = -1;
     close_menu();
+    if (drag3d_slot_ >= 0) {
+        save_placement(uint32_t(drag3d_slot_));
+        drag3d_slot_ = -1;
+    }
     input_bridge::set_key_target(kNoSlot);
     ipc.push(kEvFocus, kNoSlot, 0, 0, 0, 0, 0);
     desktop_ = false;
@@ -619,6 +624,24 @@ void SpatialManager::handle_desktop() {
         target_ = drag_slot_ >= 0 ? raycast(camera_.pos, dir, drag_slot_, true) : raycast(camera_.pos, dir, -1, false);
     }
 
+    // Mover ventanas: barra de título (petición xdg_toplevel.move del cliente) o Alt+arrastrar.
+    {
+        const uint32_t held = input_bridge::poll_mouse_buttons();
+        for (uint32_t i = 0; i < kMaxSlots; ++i) {
+            PanelState& p = panels_[i];
+            if (!p.want_move && p.want_resize_edges == 0) continue;
+            if (drag3d_slot_ < 0 && p.want_move && (held & 1u) && button_slot_[0] == int(i)) start_drag3d(int(i), aspect);
+            p.want_move = false;
+            p.want_resize_edges = 0;
+        }
+        if (drag3d_slot_ >= 0) {
+            update_drag3d(aspect, held);
+            buttons_ = held;
+            input_bridge::take_raw_presses();
+            return;
+        }
+    }
+
     if (target_.slot >= 0) {
         if (target_.slot != motion_slot_ || std::fabs(target_.u - last_u_) > 1e-5f ||
             std::fabs(target_.v - last_v_) > 1e-5f) {
@@ -646,6 +669,10 @@ void SpatialManager::handle_desktop() {
         } else if (ui_bar_.menu_open) {
             close_menu();  // clic fuera del menú: solo lo cierra
         } else if (target_.slot >= 0) {
+            if (b == 0 && input_bridge::alt_held() && (mask & 1u)) {
+                start_drag3d(target_.slot, aspect);  // Alt+arrastrar mueve la ventana por el mundo
+                return;
+            }
             const uint32_t s = uint32_t(target_.slot);
             ipc.push(kEvPointerButton, s, 0, 0, code, 1, 0);
             button_slot_[b] = target_.slot;
@@ -690,6 +717,69 @@ void SpatialManager::handle_desktop() {
 // ---------------------------------------------------------------------------------------
 // Barra de tareas del modo escritorio 3D: GTA hace de escritorio
 // ---------------------------------------------------------------------------------------
+
+void SpatialManager::start_drag3d(int slot, float aspect) {
+    PanelState& p = panels_[slot];
+    if (!p.active || !p.basis_valid) return;
+    const Vec3 dir = screen_ray(camera_, cursor_x_, cursor_y_, aspect);
+    const Hit h = raycast(camera_.pos, dir, slot, true);
+    drag3d_dist_ = h.slot >= 0 ? std::clamp(h.t, 0.5f, 60.0f) : length(p.basis.center - camera_.pos);
+    drag3d_off_u_ = h.slot >= 0 ? h.u - 0.5f : 0.0f;
+    drag3d_off_v_ = h.slot >= 0 ? h.v - 0.5f : 0.0f;
+    drag3d_reanchor_ = p.anchored;
+    if (p.anchored) {  // se mueve en el mundo y al soltar se vuelve a anclar donde quede
+        p.pos = p.basis.center;
+        yaw_pitch_from_direction(p.basis.normal, p.yaw_deg, p.pitch_deg);
+        p.anchored = false;
+        p.anchor_entity = 0;
+    }
+    // Como en un escritorio real, el cliente pierde el puntero (y el botón) durante el arrastre.
+    IpcClient& ipc = IpcClient::instance();
+    if (motion_slot_ >= 0) ipc.push(kEvPointerLeave, uint32_t(motion_slot_), 0, 0, 0, 0, 0);
+    motion_slot_ = -1;
+    for (int& b : button_slot_) {
+        if (b == slot) b = -1;
+    }
+    drag_slot_ = -1;
+    drag3d_slot_ = slot;
+    focus_3d(slot);
+}
+
+void SpatialManager::update_drag3d(float aspect, uint32_t held) {
+    const int s = drag3d_slot_;
+    PanelState& p = panels_[s];
+    if (!p.active) {
+        drag3d_slot_ = -1;
+        return;
+    }
+    // Rueda mientras se arrastra: alejar (arriba) o acercar (abajo).
+    if (!input_bridge::f11_held()) {
+        const int steps = wheel_steps();
+        if (steps != 0) drag3d_dist_ = std::clamp(drag3d_dist_ * std::pow(1.12f, float(-steps)), 0.5f, 60.0f);
+    }
+    // El punto agarrado sigue al cursor a la misma distancia y la ventana mira a la cámara.
+    const Vec3 dir = screen_ray(camera_, cursor_x_, cursor_y_, aspect);
+    const Vec3 grab = camera_.pos + dir * drag3d_dist_;
+    float yaw = 0.0f, pitch = 0.0f;
+    yaw_pitch_from_direction(camera_.pos - grab, yaw, pitch);
+    pitch = std::clamp(pitch, -60.0f, 60.0f);
+    const float h = panel_height(p);
+    const PanelBasis b = make_panel_basis(grab, direction_from_yaw_pitch(yaw, pitch), v3(0, 0, 1), p.width_m, h);
+    p.pos = grab - b.right * (drag3d_off_u_ * p.width_m) + b.up * (drag3d_off_v_ * h);
+    p.yaw_deg = yaw;
+    p.pitch_deg = pitch;
+    compute_basis(uint32_t(s));
+    target_ = Hit{};
+    target_.slot = s;
+    target_.t = drag3d_dist_;
+    target_.u = drag3d_off_u_ + 0.5f;
+    target_.v = drag3d_off_v_ + 0.5f;
+    if (!(held & 1u)) {
+        drag3d_slot_ = -1;
+        if (drag3d_reanchor_) toggle_anchor(uint32_t(s));
+        else save_placement(uint32_t(s));
+    }
+}
 
 void SpatialManager::focus_3d(int slot) {
     const uint32_t value = slot >= 0 ? uint32_t(slot) : input_bridge::kKeySink;
@@ -945,6 +1035,16 @@ void SpatialManager::handle_hotkeys(uint32_t hotkeys) {
     if (hotkeys & kHotkeyF9) {
         if (desktop_) exit_desktop(true);
         else enter_desktop();
+    }
+    if (hotkeys & kHotkeyStart) {
+        // Tecla Inicio: entra en modo escritorio si hace falta y abre/cierra el menú Inicio.
+        if (!desktop_) {
+            enter_desktop();
+            if (desktop_ && !flat_) open_menu();
+        } else if (!flat_) {
+            if (ui_bar_.menu_open) close_menu();
+            else open_menu();
+        }
     }
     if ((hotkeys & kHotkeyF10) && desktop_ && flat_) {
         hotkeys &= ~uint32_t(kHotkeyF10);

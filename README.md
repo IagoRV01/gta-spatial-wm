@@ -171,7 +171,8 @@ desactivarlo). Al entrar en modo escritorio:
 
 - Se oculta el **HUD de GTA** (radar, dinero, avisos, ayudas; `HideHud=0` lo deja) y vuelve al salir.
 - Abajo aparece un **dock** flotante centrado, con los iconos reales de las aplicaciones:
-  - **Inicio** (cuatro cuadrados): menú en cuadrícula con todas las aplicaciones instaladas
+  - **Inicio** (cuatro cuadrados, o la tecla **Menú** junto al Ctrl derecho, `StartMenu=` en
+    `[Hotkeys]`; la tecla Windows la captura el escritorio real): menú en cuadrícula con todas las aplicaciones instaladas
     (las del menú de KDE, también flatpak) y buscador: escribe para filtrar, flechas para
     elegir, Intro para abrir, Esc para cerrar. La app se abre como ventana frente a tu personaje.
   - Un icono por ventana (pasa el cursor para ver su título): clic = darle el teclado (y
@@ -179,6 +180,9 @@ desactivarlo). Al entrar en modo escritorio:
     minimizada = recuperarla; botón central = cerrarla.
   - Reloj a la derecha y avisos encima (los del feed de GTA mientras dura el modo escritorio).
 - El cursor se mueve 1:1 con el ratón; clic en una ventana del mundo para usarla.
+- **Mover ventanas por el mundo**: arrastra su barra de título (o Alt+arrastrar desde cualquier
+  punto). Sigue al cursor a la misma distancia mirando a la cámara; la rueda mientras arrastras
+  la aleja (arriba) o la acerca (abajo). Si estaba anclada, se vuelve a anclar donde la sueltes.
 - Lo que dibujan otros mods con sus propios nativos (por ejemplo el HUD de depuración de
   GTAResort, F6) y el contador de FPS del **overlay de Steam** no se pueden ocultar desde el
   plugin: Steam lo dibuja después del juego; se quita en Steam → Ajustes → En la partida.

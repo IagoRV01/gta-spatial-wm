@@ -140,6 +140,9 @@ private:
     bool in_view(uint32_t index) const;
     void read_apps();
     void update_taskbar();
+    // Mover ventanas en el mundo desde el modo escritorio (barra de título o Alt+arrastrar)
+    void start_drag3d(int slot, float aspect);
+    void update_drag3d(float aspect, uint32_t held);
     void notify(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
     PanelState panels_[gtwl::kMaxSlots];
@@ -196,4 +199,9 @@ private:
     void read_icons();
     uint64_t last_apps_ms_ = 0;
     uint32_t key_before_menu_ = gtwl::kNoSlot;
+    int drag3d_slot_ = -1;          // ventana que se está moviendo
+    float drag3d_dist_ = 2.5f;      // distancia del punto agarrado a la cámara
+    float drag3d_off_u_ = 0.0f;     // punto agarrado respecto al centro (en fracción del panel)
+    float drag3d_off_v_ = 0.0f;
+    bool drag3d_reanchor_ = false;  // estaba anclada: se vuelve a anclar al soltar
 };

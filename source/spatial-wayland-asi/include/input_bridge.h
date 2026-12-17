@@ -15,6 +15,7 @@ enum Hotkey : uint32_t {
     kHotkeyF10Shift = 1u << 2,   // abrir terminal nueva
     kHotkeyClose = 1u << 3,      // Shift+F9: cerrar ventana apuntada (Ctrl+F10 lo reserva KWin)
     kHotkeyF12 = 1u << 4,        // anclar / desanclar al vehículo o jugador
+    kHotkeyStart = 1u << 5,      // menú Inicio de la barra de tareas
 };
 
 void on_keyboard(DWORD key, WORD repeats, BYTE scan_code, BOOL is_extended, BOOL is_with_alt,

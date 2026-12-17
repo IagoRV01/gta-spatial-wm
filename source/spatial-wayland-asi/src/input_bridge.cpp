@@ -99,6 +99,10 @@ void on_keyboard(DWORD key, WORD /*repeats*/, BYTE scan_code, BOOL is_extended, 
         g_f11.store(pressed, std::memory_order_release);
         return;
     }
+    if (key == cfg.key_start) {
+        if (pressed && !repeat) g_hotkeys.fetch_or(kHotkeyStart, std::memory_order_acq_rel);
+        return;
+    }
     if (key == cfg.key_desktop || key == cfg.key_summon || key == cfg.key_anchor) {
         if (pressed && !repeat) {
             uint32_t bit = 0;

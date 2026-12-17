@@ -23,6 +23,7 @@ struct Config {
     unsigned key_summon = 0x79;   // F10: traer ventana / abrir terminal (Shift = terminal nueva)
     unsigned key_scale = 0x7A;    // F11 mantenida + rueda: escala (Shift = resolución)
     unsigned key_anchor = 0x7B;   // F12: anclar / desanclar
+    unsigned key_start = 0x5D;    // tecla Menú (APPS): menú Inicio de la barra de tareas (Windows lo captura KDE)
     char key_desktop_name[16] = "F9";
     // [Desktop]: aspecto del modo escritorio.
     // Style=3d (por defecto): GTA es el escritorio; las ventanas son paneles en el mundo y abajo

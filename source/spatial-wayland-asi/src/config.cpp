@@ -38,7 +38,7 @@ struct NamedKey {
 constexpr NamedKey kNamedKeys[] = {
     {"INSERT", 0x2D}, {"DELETE", 0x2E}, {"HOME", 0x24},   {"END", 0x23},
     {"PAGEUP", 0x21}, {"PAGEDOWN", 0x22}, {"PAUSE", 0x13}, {"SCROLLLOCK", 0x91},
-    {"BACKSPACE", 0x08}, {"TAB", 0x09}, {"CAPSLOCK", 0x14},
+    {"BACKSPACE", 0x08}, {"TAB", 0x09}, {"CAPSLOCK", 0x14}, {"APPS", 0x5D}, {"MENU", 0x5D},
 };
 
 // "F1".."F24", "A".."Z", "0".."9", "NUMPAD0".."NUMPAD9", nombres de kNamedKeys o "0x7A".
@@ -123,10 +123,11 @@ void load_config(HMODULE module) {
     c.key_summon = read_key(ini, "Summon", c.key_summon, nullptr, 0);
     c.key_scale = read_key(ini, "Scale", c.key_scale, nullptr, 0);
     c.key_anchor = read_key(ini, "Anchor", c.key_anchor, nullptr, 0);
-    const unsigned keys[4] = {c.key_desktop, c.key_summon, c.key_scale, c.key_anchor};
+    c.key_start = read_key(ini, "StartMenu", c.key_start, nullptr, 0);
+    const unsigned keys[5] = {c.key_desktop, c.key_summon, c.key_scale, c.key_anchor, c.key_start};
     bool duplicated = false;
-    for (int i = 0; i < 4; ++i) {
-        for (int j = i + 1; j < 4; ++j) duplicated |= keys[i] == keys[j];
+    for (int i = 0; i < 5; ++i) {
+        for (int j = i + 1; j < 5; ++j) duplicated |= keys[i] == keys[j];
     }
     if (duplicated) {
         log_line("Aviso: teclas rápidas repetidas en [Hotkeys]; se usan F9/F10/F11/F12");
@@ -134,6 +135,7 @@ void load_config(HMODULE module) {
         c.key_summon = defaults.key_summon;
         c.key_scale = defaults.key_scale;
         c.key_anchor = defaults.key_anchor;
+        c.key_start = defaults.key_start;
         std::snprintf(c.key_desktop_name, sizeof(c.key_desktop_name), "%s", defaults.key_desktop_name);
     }
     {
