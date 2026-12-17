@@ -7,6 +7,10 @@
 #include "gta_wayland_ipc.h"
 #include "rage_math.h"
 #include "scene.h"
+#include "ui.h"
+
+#include <string>
+#include <vector>
 
 struct PanelState {
     bool active = false;      // el slot tiene una ventana
@@ -125,6 +129,15 @@ private:
     void taskbar_click(int item);
     void start_wm_drag(int slot, WmDrag kind, uint32_t edges, float mx, float my);
     void publish_work_area();
+    // Modo escritorio 3D: barra de tareas y menú Inicio
+    void ui_click(const ui::Hit& hit, int button);
+    void open_menu();
+    void close_menu();
+    void handle_menu_keys();
+    void focus_3d(int slot);
+    bool in_view(uint32_t index) const;
+    void read_apps();
+    void update_taskbar();
     void notify(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
     PanelState panels_[gtwl::kMaxSlots];
@@ -169,4 +182,11 @@ private:
     uint64_t wm_last_resize_ms_ = 0;
     int hover_task_ = -1;
     uint32_t work_w_ = 0, work_h_ = 0;
+
+    // Barra de tareas del modo escritorio 3D
+    ui::Taskbar ui_bar_;
+    std::vector<std::wstring> app_names_;
+    uint32_t app_gen_ = 0;
+    uint64_t last_apps_ms_ = 0;
+    uint32_t key_before_menu_ = gtwl::kNoSlot;
 };

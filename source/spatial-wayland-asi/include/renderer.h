@@ -9,6 +9,7 @@
 
 #include "gta_wayland_ipc.h"
 #include "scene.h"
+#include "ui.h"
 
 class Renderer {
 public:
@@ -42,6 +43,9 @@ private:
     void upload_slot(uint8_t* base, uint32_t index, bool srgb);
     void draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv, uint32_t width, uint32_t height);
     // Escritorio plano: fondo opaco, ventanas 2D con sombra, barra de tareas y cursor.
+    // Capas 2D de la interfaz (barra de tareas, menú Inicio, avisos) del modo escritorio 3D.
+    void upload_ui(bool srgb);
+    void draw_ui(uint32_t width, uint32_t height);
     void draw_desktop(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv, uint32_t width, uint32_t height,
                       bool srgb);
 
@@ -67,6 +71,15 @@ private:
     uint32_t depth_height_ = 0;
 
     GpuSlot slots_[gtwl::kMaxSlots];
+    struct UiTexture {
+        ID3D11Texture2D* texture = nullptr;
+        ID3D11ShaderResourceView* srv = nullptr;
+        int x = 0, y = 0, w = 0, h = 0;
+        bool srgb = false;
+        bool visible = false;
+        uint64_t version = ~0ull;
+    };
+    UiTexture ui_[ui::kLayerCount];
     uint64_t ipc_epoch_ = 0;
 
     // Diagnóstico periódico (SpatialWayland.log): ayuda a depurar sin ver la pantalla.

@@ -25,9 +25,11 @@ struct Config {
     unsigned key_anchor = 0x7B;   // F12: anclar / desanclar
     char key_desktop_name[16] = "F9";
     // [Desktop]: aspecto del modo escritorio.
-    // Style=flat: escritorio 2D a pantalla completa (fondo, ventanas a resolución nativa, barra
-    // de tareas) que tapa el juego y su HUD. Style=3d: cursor sobre los paneles en el mundo.
-    bool desktop_flat = true;
+    // Style=3d (por defecto): GTA es el escritorio; las ventanas son paneles en el mundo y abajo
+    // hay una barra de tareas con menú Inicio. Style=flat: escritorio 2D que tapa el juego.
+    bool desktop_flat = false;
+    // HideHud=1: oculta el HUD de GTA (radar, avisos, ayudas) mientras dura el modo escritorio.
+    bool hide_hud = true;
     // Wallpaper=auto (fondo de KDE Plasma de la pantalla principal), none (degradado) o una
     // ruta de imagen PNG/JPEG/BMP (Windows o Z:\ruta\linux).
     char wallpaper[MAX_PATH] = "auto";

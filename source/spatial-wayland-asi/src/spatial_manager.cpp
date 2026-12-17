@@ -95,8 +95,13 @@ void SpatialManager::notify(const char* fmt, ...) {
     va_end(args);
     trim_utf8(buf);
     log_line("Aviso: %s", buf);
-    // En el escritorio plano el feed queda tapado y saldría todo de golpe al volver al juego.
-    if (!config().notifications || (desktop_ && flat_)) return;
+    if (!config().notifications) return;
+    if (desktop_) {
+        // En modo escritorio el feed de GTA está oculto (saldría todo de golpe al volver):
+        // en el 3D el aviso sale en la barra de tareas.
+        if (!flat_) ui_bar_.toast(buf, GetTickCount64());
+        return;
+    }
     nat::begin_text_command_thefeed_post("STRING");
     nat::add_text_component_substring_player_name(buf);
     nat::end_text_command_thefeed_post_ticker(false, false);
@@ -235,7 +240,7 @@ void SpatialManager::apply_samples(const SlotSample* samples) {
             p.move_serial = s.move_serial;
             p.resize_serial = s.resize_serial;
             p.minimize_serial = s.minimize_serial;
-            p.pending_focus = desktop_ && flat_;
+            p.pending_focus = desktop_;
             restore_placement(i, s);
             last_active_ = static_cast<int>(i);
         }
@@ -288,6 +293,12 @@ void SpatialManager::on_slot_closed(uint32_t index) {
     if (desktop_ && flat_) {
         // El escritorio plano sigue abierto aunque no queden ventanas.
         if (input_bridge::key_target() == index) desk_focus(top_visible(i));
+        return;
+    }
+    if (desktop_ && !flat_) {
+        // GTA es el escritorio: sigue abierto aunque no queden ventanas.
+        if (input_bridge::key_target() == index) focus_3d(-1);
+        if (key_before_menu_ == index) key_before_menu_ = kNoSlot;
         return;
     }
     if (input_bridge::key_target() == index) input_bridge::set_key_target(kNoSlot);
@@ -387,6 +398,7 @@ void SpatialManager::place_in_front(uint32_t index) {
 
     float yaw = 0.0f, pitch = 0.0f;
     yaw_pitch_from_direction(camera_.pos - center, yaw, pitch);
+    p.minimized = false;
     p.pos = center;
     p.yaw_deg = yaw;
     p.pitch_deg = std::clamp(pitch, -60.0f, 60.0f);
@@ -437,7 +449,7 @@ SpatialManager::Hit SpatialManager::raycast(Vec3 origin, Vec3 dir, int only_slot
     for (uint32_t i = 0; i < kMaxSlots; ++i) {
         if (only_slot >= 0 && int(i) != only_slot) continue;
         const PanelState& p = panels_[i];
-        if (!p.active || !p.mapped || !p.placed || !p.basis_valid) continue;
+        if (!p.active || !p.mapped || !p.placed || !p.basis_valid || p.minimized) continue;
         float t = 0, u = 0, v = 0;
         if (ray_panel(origin, dir, p.basis, clamp, t, u, v) && (t < best_t || only_slot >= 0)) {
             best_t = t;
@@ -496,12 +508,12 @@ void SpatialManager::enter_desktop() {
                  config().key_desktop_name);
         return;
     }
-    if (target_.slot < 0) {
-        notify("Mira una ventana para entrar en modo escritorio");
+    if (!ready_) {
+        notify("gta-wayland-compositor no está en marcha");
         return;
     }
     desktop_ = true;
-    cursor_x_ = 0.5f;  // el rayo central ya apunta a la ventana
+    cursor_x_ = 0.5f;  // el rayo central apunta a la ventana mirada (si la hay)
     cursor_y_ = 0.5f;
     {
         int ignored_x = 0, ignored_y = 0;
@@ -512,12 +524,11 @@ void SpatialManager::enter_desktop() {
     for (int& b : button_slot_) b = -1;
     drag_slot_ = -1;
     motion_slot_ = -1;
-    const uint32_t s = static_cast<uint32_t>(target_.slot);
-    input_bridge::set_key_target(s);
-    IpcClient::instance().push(kEvFocus, s, 0, 0, 0, 0, 0);
-    last_active_ = target_.slot;
-    notify("Modo escritorio: %s (%s vuelve al juego)", panels_[s].title[0] ? panels_[s].title : "ventana",
-           config().key_desktop_name);
+    ui_bar_.menu_open = false;
+    ui_bar_.hover = ui::Hit{};
+    // Teclado a la ventana mirada; si no se mira ninguna, se captura sin destino.
+    focus_3d(target_.slot);
+    notify("Modo escritorio (%s vuelve al juego)", config().key_desktop_name);
 }
 
 void SpatialManager::exit_desktop(bool announce) {
@@ -531,6 +542,7 @@ void SpatialManager::exit_desktop(bool announce) {
     if (motion_slot_ >= 0) ipc.push(kEvPointerLeave, uint32_t(motion_slot_), 0, 0, 0, 0, 0);
     motion_slot_ = -1;
     drag_slot_ = -1;
+    close_menu();
     input_bridge::set_key_target(kNoSlot);
     ipc.push(kEvFocus, kNoSlot, 0, 0, 0, 0, 0);
     desktop_ = false;
@@ -558,7 +570,7 @@ void SpatialManager::move_cursor(float aspect) {
 
 void SpatialManager::handle_desktop() {
     IpcClient& ipc = IpcClient::instance();
-    // Bloquea al personaje, la cámara y el menú de pausa: el teclado y el ratón son de la ventana.
+    // Bloquea al personaje, la cámara y el menú de pausa: el teclado y el ratón son de las ventanas.
     nat::disable_all_control_actions(nat::kPadPlayer);
     nat::disable_all_control_actions(nat::kPadCamera);
     nat::disable_all_control_actions(nat::kPadFrontend);
@@ -566,18 +578,47 @@ void SpatialManager::handle_desktop() {
     // que desplazaría las ventanas bajo el cursor.
     nat::invalidate_idle_cam();
     nat::invalidate_cinematic_vehicle_idle_mode();
+    if (config().hide_hud) {
+        nat::hide_hud_and_radar_this_frame();
+        nat::thefeed_hide_this_frame();
+        nat::hide_help_text_this_frame();
+    }
 
     const float aspect = g_screen_aspect.load(std::memory_order_relaxed);
     move_cursor(aspect);
+    const int mx = int(cursor_x_ * (screen_w() - 1.0f));
+    const int my = int(cursor_y_ * (screen_h() - 1.0f));
 
-    const Vec3 dir = screen_ray(camera_, cursor_x_, cursor_y_, aspect);
-    // Mientras se arrastra, el rayo se proyecta sobre el plano de la ventana pulsada
-    // (recortado a sus bordes) para que la selección de texto no se corte.
-    target_ = drag_slot_ >= 0 ? raycast(camera_.pos, dir, drag_slot_, true) : raycast(camera_.pos, dir, -1, false);
+    // Ventanas nuevas abiertas desde el escritorio: reciben el teclado.
+    for (uint32_t i = 0; i < kMaxSlots; ++i) {
+        PanelState& p = panels_[i];
+        if (p.pending_focus && p.active && p.mapped && p.placed) {
+            p.pending_focus = false;
+            p.minimized = false;
+            if (!ui_bar_.menu_open) focus_3d(int(i));
+            else key_before_menu_ = i;
+        }
+    }
+    if (ui_bar_.menu_open) handle_menu_keys();
+
+    // ¿Barra de tareas / menú bajo el cursor? (salvo arrastre en curso sobre una ventana)
+    const ui::Hit ui_hit = drag_slot_ >= 0 ? ui::Hit{} : ui_bar_.hit(mx, my);
+    ui_bar_.hover = ui_hit;
+    if (ui_hit.kind != ui::HitKind::None) {
+        target_ = Hit{};
+    } else {
+        const Vec3 dir = screen_ray(camera_, cursor_x_, cursor_y_, aspect);
+        // Mientras se arrastra, el rayo se proyecta sobre el plano de la ventana pulsada
+        // (recortado a sus bordes) para que la selección de texto no se corte.
+        target_ = drag_slot_ >= 0 ? raycast(camera_.pos, dir, drag_slot_, true) : raycast(camera_.pos, dir, -1, false);
+    }
 
     if (target_.slot >= 0) {
         if (target_.slot != motion_slot_ || std::fabs(target_.u - last_u_) > 1e-5f ||
             std::fabs(target_.v - last_v_) > 1e-5f) {
+            if (motion_slot_ >= 0 && motion_slot_ != target_.slot) {
+                ipc.push(kEvPointerLeave, uint32_t(motion_slot_), 0, 0, 0, 0, 0);
+            }
             ipc.push(kEvPointerMotion, uint32_t(target_.slot), target_.u, target_.v, 0, 0, 0);
             motion_slot_ = target_.slot;
             last_u_ = target_.u;
@@ -590,21 +631,36 @@ void SpatialManager::handle_desktop() {
 
     const uint32_t mask = input_bridge::poll_mouse_buttons();
     const uint32_t changed = mask ^ buttons_;
-    for (int b = 0; b < input_bridge::kMouseButtonCount; ++b) {
-        if (!(changed & (1u << b))) continue;
+    // Clics que pulsan y sueltan entre dos ticks: se tratan como pulsado + soltado.
+    const uint32_t quick = input_bridge::take_raw_presses() & ~mask & ~buttons_;
+    auto press = [&](int b) {
         const uint32_t code = input_bridge::mouse_button_code(b);
-        if (mask & (1u << b)) {
-            if (target_.slot >= 0) {
-                const uint32_t s = uint32_t(target_.slot);
-                ipc.push(kEvPointerButton, s, 0, 0, code, 1, 0);
-                button_slot_[b] = target_.slot;
-                if (drag_slot_ < 0) drag_slot_ = target_.slot;
-                if (input_bridge::key_target() != s) input_bridge::set_key_target(s);
-                last_active_ = target_.slot;
-            }
-        } else if (button_slot_[b] >= 0) {
-            ipc.push(kEvPointerButton, uint32_t(button_slot_[b]), 0, 0, code, 0, 0);
+        if (ui_hit.kind != ui::HitKind::None) {
+            ui_click(ui_hit, b);
+        } else if (ui_bar_.menu_open) {
+            close_menu();  // clic fuera del menú: solo lo cierra
+        } else if (target_.slot >= 0) {
+            const uint32_t s = uint32_t(target_.slot);
+            ipc.push(kEvPointerButton, s, 0, 0, code, 1, 0);
+            button_slot_[b] = target_.slot;
+            if (drag_slot_ < 0) drag_slot_ = target_.slot;
+            focus_3d(target_.slot);
+        }
+    };
+    auto release = [&](int b) {
+        if (button_slot_[b] >= 0) {
+            ipc.push(kEvPointerButton, uint32_t(button_slot_[b]), 0, 0, input_bridge::mouse_button_code(b), 0, 0);
             button_slot_[b] = -1;
+        }
+    };
+    for (int b = 0; b < input_bridge::kMouseButtonCount; ++b) {
+        const uint32_t bit = 1u << b;
+        if (quick & bit) {
+            press(b);
+            release(b);
+        } else if (changed & bit) {
+            if (mask & bit) press(b);
+            else release(b);
         }
     }
     buttons_ = mask;
@@ -612,10 +668,199 @@ void SpatialManager::handle_desktop() {
     for (int b : button_slot_) any_held = any_held || b >= 0;
     if (!any_held) drag_slot_ = -1;
 
-    if (!input_bridge::f11_held() && target_.slot >= 0) {
+    if (!input_bridge::f11_held()) {
         const int steps = wheel_steps();
-        if (steps != 0) ipc.push(kEvPointerAxis, uint32_t(target_.slot), 0, 0, 0, 0, float(steps));
+        if (steps != 0) {
+            if (ui_bar_.menu_open && ui_hit.kind != ui::HitKind::None) {
+                ui_bar_.scroll += steps * 3;
+                ui_bar_.selected = std::clamp(ui_bar_.selected + steps * 3, 0, 100000);
+            } else if (target_.slot >= 0) {
+                ipc.push(kEvPointerAxis, uint32_t(target_.slot), 0, 0, 0, 0, float(steps));
+            }
+        }
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// Barra de tareas del modo escritorio 3D: GTA hace de escritorio
+// ---------------------------------------------------------------------------------------
+
+void SpatialManager::focus_3d(int slot) {
+    const uint32_t value = slot >= 0 ? uint32_t(slot) : input_bridge::kKeySink;
+    if (input_bridge::key_target() != value) {
+        input_bridge::set_key_target(value);
+        IpcClient::instance().push(kEvFocus, slot >= 0 ? uint32_t(slot) : kNoSlot, 0, 0, 0, 0, 0);
+    }
+    if (slot >= 0) last_active_ = slot;
+}
+
+bool SpatialManager::in_view(uint32_t index) const {
+    const PanelState& p = panels_[index];
+    if (!p.placed || !p.basis_valid) return false;
+    const Vec3 d = p.basis.center - camera_.pos;
+    const float dist = length(d);
+    return dist < 25.0f && dot(d, camera_.forward) > dist * 0.5f;  // delante y a menos de ~60°
+}
+
+void SpatialManager::open_menu() {
+    ui_bar_.menu_open = true;
+    ui_bar_.query.clear();
+    ui_bar_.scroll = 0;
+    ui_bar_.selected = 0;
+    // El teclado va al buscador: ninguna ventana lo recibe mientras el menú está abierto.
+    key_before_menu_ = input_bridge::key_target();
+    input_bridge::set_key_target(input_bridge::kKeySink);
+    input_bridge::set_text_capture(true);
+    read_apps();
+}
+
+void SpatialManager::close_menu() {
+    if (!ui_bar_.menu_open) return;
+    ui_bar_.menu_open = false;
+    input_bridge::set_text_capture(false);
+    const uint32_t prev = key_before_menu_;
+    key_before_menu_ = kNoSlot;
+    if (desktop_) {
+        const bool valid = prev < kMaxSlots && panels_[prev].active && panels_[prev].mapped;
+        input_bridge::set_key_target(valid ? prev : input_bridge::kKeySink);
+    }
+}
+
+void SpatialManager::handle_menu_keys() {
+    wchar_t buf[64];
+    const int n = input_bridge::take_text(buf, 64);
+    for (int i = 0; i < n; ++i) {
+        const wchar_t c = buf[i];
+        if (c == 0x1B) {
+            close_menu();
+            return;
+        } else if (c == 0x0D) {
+            ui::Hit h;
+            h.kind = ui::HitKind::MenuItem;
+            h.index = ui_bar_.selected;
+            ui_click(h, 0);
+            return;
+        } else if (c == 0x08) {
+            if (!ui_bar_.query.empty()) ui_bar_.query.pop_back();
+        } else if (c == input_bridge::kTextUp) {
+            ui_bar_.selected = std::max(0, ui_bar_.selected - 1);
+        } else if (c == input_bridge::kTextDown) {
+            ui_bar_.selected += 1;
+        } else if (c >= 0x20 && ui_bar_.query.size() < 40) {
+            ui_bar_.query.push_back(c);
+        }
+    }
+}
+
+void SpatialManager::ui_click(const ui::Hit& hit, int button) {
+    IpcClient& ipc = IpcClient::instance();
+    switch (hit.kind) {
+        case ui::HitKind::Start:
+            if (button != 0) return;
+            if (ui_bar_.menu_open) close_menu();
+            else open_menu();
+            return;
+        case ui::HitKind::MenuItem: {
+            if (button != 0) return;
+            const auto& list = ui_bar_.filtered();
+            if (hit.index < 0 || hit.index >= int(list.size())) return;
+            const int app = list[size_t(hit.index)];
+            if (app < 0) {
+                ipc.push(kEvSpawn, kNoSlot, 0, 0, kSpawnTerminal, 0, 0);
+                notify("Abriendo terminal…");
+            } else if (size_t(app) < app_names_.size()) {
+                ipc.push(kEvSpawn, app_gen_, 0, 0, kSpawnApp, app, 0);
+                char name[128];
+                WideCharToMultiByte(CP_UTF8, 0, app_names_[size_t(app)].c_str(), -1, name, sizeof(name), nullptr, nullptr);
+                notify("Abriendo %s…", name);
+            }
+            close_menu();
+            return;
+        }
+        case ui::HitKind::Window: {
+            const int s = hit.index;
+            if (s < 0 || s >= int(kMaxSlots) || !panels_[s].active) return;
+            PanelState& p = panels_[s];
+            if (ui_bar_.menu_open) close_menu();
+            if (button == 2) {  // botón central: cerrar
+                ipc.push(kEvClose, uint32_t(s), 0, 0, 0, 0, 0);
+                return;
+            }
+            if (button != 0) return;
+            if (p.minimized) {
+                p.minimized = false;
+                if (!in_view(uint32_t(s))) place_in_front(uint32_t(s));
+                focus_3d(s);
+            } else if (input_bridge::key_target() == uint32_t(s)) {
+                p.minimized = true;  // clic en la activa: minimizar (como en Windows)
+                if (target_.slot == s) target_ = Hit{};
+                focus_3d(-1);
+            } else {
+                if (!in_view(uint32_t(s))) place_in_front(uint32_t(s));
+                focus_3d(s);
+            }
+            return;
+        }
+        default:
+            if (ui_bar_.menu_open && hit.kind == ui::HitKind::Taskbar) close_menu();
+            return;
+    }
+}
+
+void SpatialManager::read_apps() {
+    IpcClient& ipc = IpcClient::instance();
+    IpcClient::Reader reader(ipc);
+    uint8_t* base = reader.base();
+    if (!base) return;
+    const uint32_t* seq_ptr = reinterpret_cast<const uint32_t*>(base + kAppTableOffset);
+    const uint32_t* count_ptr = seq_ptr + 1;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const uint32_t s1 = load_acquire(seq_ptr);
+        if (s1 & 1u) continue;
+        if (s1 == app_gen_ && !app_names_.empty()) return;  // sin cambios
+        const uint32_t count = std::min(load_relaxed(count_ptr), kMaxApps);
+        std::vector<std::wstring> names;
+        names.reserve(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            char tmp[kAppNameSize + 1] = {};
+            std::memcpy(tmp, base + kAppTableOffset + kAppTableHeaderSize + i * kAppNameSize, kAppNameSize);
+            names.push_back(ui::widen(tmp));
+        }
+        fence_acquire();
+        if (load_relaxed(seq_ptr) == s1) {
+            app_names_ = std::move(names);
+            app_gen_ = s1;
+            log_line("Menú Inicio: %u aplicaciones (generación %u)", count, s1);
+            return;
+        }
+    }
+}
+
+void SpatialManager::update_taskbar() {
+    ui_bar_.shown = desktop_ && !flat_ && ready_;
+    ui_bar_.screen_w = int(screen_w());
+    ui_bar_.screen_h = int(screen_h());
+    if (ui_bar_.shown) {
+        const uint64_t now = GetTickCount64();
+        if (now - last_apps_ms_ >= 2000) {
+            last_apps_ms_ = now;
+            read_apps();
+        }
+        ui_bar_.apps = app_names_;
+        ui_bar_.windows.clear();
+        const uint32_t key = input_bridge::key_target();
+        for (uint32_t i = 0; i < kMaxSlots; ++i) {
+            const PanelState& p = panels_[i];
+            if (!p.active || !p.mapped) continue;
+            ui::TaskWindow w;
+            w.slot = i;
+            w.title = ui::widen(p.title);
+            w.focused = key == i && !p.minimized;
+            w.minimized = p.minimized;
+            ui_bar_.windows.push_back(std::move(w));
+        }
+    }
+    ui_bar_.update();
 }
 
 void SpatialManager::handle_scaling() {
@@ -731,7 +976,7 @@ void SpatialManager::publish_snapshot() {
     const uint32_t key_slot = input_bridge::key_target();
     for (uint32_t i = 0; i < kMaxSlots; ++i) {
         const PanelState& p = panels_[i];
-        if (!ready_ || !p.active || !p.mapped || !p.placed || !p.basis_valid) continue;
+        if (!ready_ || !p.active || !p.mapped || !p.placed || !p.basis_valid || p.minimized) continue;
         PanelView& v = snap.panels[snap.panel_count++];
         v.slot = i;
         v.generation = p.generation;
@@ -769,6 +1014,7 @@ void SpatialManager::tick() {
     if (!ready) {
         target_ = Hit{};
         if (hotkeys) notify("gta-wayland-compositor no está en marcha");
+        update_taskbar();
         publish_snapshot();
         return;
     }
@@ -805,6 +1051,7 @@ void SpatialManager::tick() {
         else handle_desktop();
     }
 
+    update_taskbar();
     publish_snapshot();
 }
 

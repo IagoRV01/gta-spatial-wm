@@ -136,7 +136,7 @@ systemctl --user daemon-reload && systemctl --user enable --now gta-wayland-comp
 | Tecla | Acción |
 |---|---|
 | Mirar una ventana | Raycast continuo desde la cámara: borde cian + cursor en el punto apuntado |
-| **F9** | Modo escritorio ⇄ modo juego. Por defecto es un **escritorio plano** que tapa el juego (ver abajo); con `[Desktop] Style=3d`, cursor sobre las ventanas en el mundo (solo si miras una). En ambos el personaje, la cámara y el menú de pausa quedan bloqueados y ratón y teclado van a las ventanas. |
+| **F9** | Modo escritorio ⇄ modo juego: **GTA hace de escritorio** (ver abajo). El personaje, la cámara y el menú de pausa quedan bloqueados, el HUD de GTA se oculta, aparece la barra de tareas y ratón y teclado van a las ventanas. |
 | **F10** | Trae la ventana activa a 2,5 m frente al jugador, mirando a la cámara. Si no hay ninguna, abre una terminal |
 | **Shift+F10** | Abre una terminal nueva |
 | **Shift+F9** | Cierra la ventana apuntada (no Ctrl+F10: en KDE es un atajo global de KWin) |
@@ -162,29 +162,31 @@ ScriptHookV: lo que escribes en una ventana **no llega a los demás mods** (por 
 ya no abre el menú de interacción de Gori Online). Solo los mods que leen el teclado con
 `GetAsyncKeyState` (algunas teclas de Menyoo) pueden seguir viéndolo.
 
-### Escritorio plano (`[Desktop] Style=flat`, por defecto)
+### Modo escritorio: GTA es el escritorio (`[Desktop] Style=3d`, por defecto)
 
-Al entrar en modo escritorio, GTA desaparece y se ve un escritorio:
+Las ventanas siguen siendo paneles en el mundo de GTA y el juego se ve detrás, como el fondo de
+un escritorio. Al entrar en modo escritorio:
 
-- **Fondo opaco** que tapa el juego, su HUD, el radar, los avisos y lo que dibujen otros mods
-  (Menyoo, GTAResort...). `Wallpaper=auto` usa el fondo de KDE Plasma de tu pantalla principal
-  (JPEG/PNG; si es JPEG XL/AVIF/WebP, el siguiente que haya o un degradado); también acepta
-  `none` o la ruta de una imagen.
-- **Ventanas en 2D a resolución nativa** (texto nítido), con sombra, en cascada, la activa encima.
-  Barra de título: arrastrar para moverla, botones de minimizar/maximizar/cerrar de la propia
-  aplicación (maximizada ocupa toda la pantalla menos la barra de tareas). Bordes: redimensionar.
-  **Alt+arrastrar** mueve cualquier ventana. Rueda = scroll; tecla de escala + rueda = zoom.
-- **Barra de tareas** abajo: `+` abre una terminal nueva; cada miniatura trae su ventana al
-  frente, o la minimiza si ya es la activa.
-- El cursor se mueve 1:1 con el ratón (raw input) y el teclado va a la ventana activa; si no hay
-  ninguna, se descarta (no llega al juego ni a otros mods).
-- El contador de FPS/CPU/GPU del **overlay de Steam** sigue viéndose: Steam lo dibuja después
-  del juego y desde dentro no se puede tapar ni ocultar. Se quita en Steam → Ajustes → En la
-  partida → contador de rendimiento.
+- Se oculta el **HUD de GTA** (radar, dinero, avisos, ayudas; `HideHud=0` lo deja) y vuelve al salir.
+- Abajo aparece una **barra de tareas** fija en pantalla, como la de Windows:
+  - **Inicio** (cuatro cuadrados): menú con todas las aplicaciones instaladas (las del menú de
+    KDE, también las flatpak) y un buscador: escribe para filtrar, flechas para elegir, Intro
+    para abrir, Esc para cerrar. La app se abre como ventana frente a tu personaje.
+  - Un botón por ventana: clic = darle el teclado (y traerla delante si no la tienes a la
+    vista); clic en la activa = minimizarla (desaparece del mundo); clic en una minimizada =
+    recuperarla; botón central = cerrarla.
+  - Reloj y avisos (los del feed de GTA salen aquí mientras dura el modo escritorio).
+- El cursor se mueve 1:1 con el ratón; clic en una ventana del mundo para usarla.
+- Lo que dibujan otros mods con sus propios nativos (por ejemplo el HUD de depuración de
+  GTAResort, F6) y el contador de FPS del **overlay de Steam** no se pueden ocultar desde el
+  plugin: Steam lo dibuja después del juego; se quita en Steam → Ajustes → En la partida.
 
-### Escritorio 3D (`Style=3d`) y ventanas en el mundo
+`Style=flat` es la alternativa de escritorio 2D: un fondo opaco (`Wallpaper=auto` = el de KDE)
+tapa el juego y las ventanas se ven planas, con su propia barra de tareas.
 
-En modo escritorio 3D el borde naranja indica qué ventana recibe el teclado (clic para cambiar).
+### Ventanas en el mundo
+
+En modo escritorio el borde naranja indica qué ventana recibe el teclado (clic para cambiar).
 Las ventanas nuevas aparecen solas frente al jugador. La posición de cada ventana se guarda en
 la memoria compartida: si reinicias GTA, vuelven a su sitio (las ancladas reaparecen frente a ti).
 
@@ -235,6 +237,9 @@ Con GTA V Legacy 1.0.3889 + ScriptHookV v3889 bajo Proton Experimental, en KDE (
   las teclas en `INSERT/PAGEUP/PAGEDOWN/END` y el teclado del modo escritorio aislado de los mods
   (P y M escritas en una ventana no abren la pausa ni el menú de Gori Online). Instalado de forma
   permanente en esa instancia; carga en ~10 s tras `Creating threads`.
+- GTA como escritorio (2026-12-17, con los mods del usuario): HUD oculto, barra de tareas,
+  menú Inicio con 69 apps y buscador ("dolph" → Intro abre Dolphin como panel 3D), minimizar
+  desde la barra y volver al juego con el HUD intacto (capturas `frames/gta-104…109`).
 - Escritorio plano (2026-12-17): fondo de KDE, KWrite a resolución nativa, escribir, mover por
   la barra de título, `+` de la barra de tareas, minimizar desde la miniatura, maximizar con el
   botón de la ventana y volver al juego con el HUD intacto (capturas `frames/gta-94…103`).

@@ -5,6 +5,7 @@
 //! lee el plugin `SpatialWayland.asi` de GTA V para dibujarla como un plano 3D.
 //! Es independiente del juego: si GTA se cierra, las aplicaciones siguen vivas.
 
+mod apps;
 mod input;
 mod ipc;
 mod wayland;

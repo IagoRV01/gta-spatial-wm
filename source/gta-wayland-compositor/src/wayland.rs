@@ -117,6 +117,10 @@ pub struct GtaWm {
     pub focused_slot: Option<usize>,
 
     pub last_composite: Instant,
+    /// Catálogo de aplicaciones publicado en el IPC (menú Inicio de GTA).
+    pub apps: Vec<crate::apps::AppEntry>,
+    pub apps_generation: u32,
+    pub apps_scanned: Option<Instant>,
     pub frame_interval: Duration,
 }
 
@@ -186,6 +190,9 @@ impl GtaWm {
             input,
             focused_slot: None,
             last_composite: Instant::now(),
+            apps: Vec::new(),
+            apps_generation: 0,
+            apps_scanned: None,
             frame_interval,
         })
     }
@@ -196,6 +203,7 @@ impl GtaWm {
 
     /// Tick principal (cada ~2 ms): entrada de baja latencia + composición a `refresh_hz`.
     pub fn tick(&mut self) {
+        self.refresh_apps();
         crate::input::check_client_liveness(self);
         crate::input::process_events(self);
         if self.last_composite.elapsed() >= self.frame_interval {
@@ -341,6 +349,33 @@ impl GtaWm {
     // -----------------------------------------------------------------------------------
     // Lanzamiento de aplicaciones dentro de la sesión `wayland-gta`
     // -----------------------------------------------------------------------------------
+
+    /// Relee el catálogo de aplicaciones (al arrancar y cada minuto) y lo publica si cambió.
+    pub fn refresh_apps(&mut self) {
+        if self.apps_scanned.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        self.apps_scanned = Some(Instant::now());
+        let apps = crate::apps::scan();
+        if apps != self.apps || self.apps_generation == 0 {
+            let names: Vec<String> = apps.iter().map(|a| a.name.clone()).collect();
+            self.apps_generation = self.ipc.write_app_table(&names);
+            info!(count = apps.len(), "catálogo de aplicaciones publicado");
+            self.apps = apps;
+        }
+    }
+
+    /// Lanza la aplicación `index` del catálogo si GTA vio la misma generación.
+    pub fn spawn_app(&self, index: i32, generation: u32) {
+        if generation != self.apps_generation {
+            warn!(index, generation, current = self.apps_generation, "catálogo desfasado: no se lanza");
+            return;
+        }
+        match usize::try_from(index).ok().and_then(|i| self.apps.get(i)) {
+            Some(app) => self.spawn_command(&app.exec),
+            None => warn!(index, "aplicación inexistente"),
+        }
+    }
 
     pub fn spawn_terminal(&self) {
         let cmd = self.config.terminal.clone();

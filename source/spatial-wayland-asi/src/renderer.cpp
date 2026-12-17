@@ -352,6 +352,12 @@ void Renderer::release_slot(GpuSlot& s) {
 
 void Renderer::release_all() {
     wallpaper::release_gpu();
+    for (auto& u : ui_) {
+        safe_release(u.srv);
+        safe_release(u.texture);
+        u.visible = false;
+        u.version = ~0ull;
+    }
     for (auto& s : slots_) {
         release_slot(s);
         s.has_frame = false;
@@ -591,6 +597,8 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
         stats_drawn_ = stats_skipped_ = 0;
     }
 
+    draw_ui(width, height);
+
     if (snap.screen_cursor_visible) {
         // Quad de 24 px cuyo vértice superior izquierdo es el punto activo del cursor.
         const float size = 24.0f * cfg.cursor_scale;
@@ -606,6 +614,80 @@ void Renderer::draw_scene(const SceneSnapshot& snap, ID3D11RenderTargetView* rtv
         ID3D11ShaderResourceView* null_srv = nullptr;
         c->PSSetShaderResources(0, 1, &null_srv);
         c->OMSetDepthStencilState(depth_off_, 0);
+        c->Draw(4, 0);
+    }
+}
+
+void Renderer::upload_ui(bool srgb) {
+    for (int id = 0; id < ui::kLayerCount; ++id) {
+        UiTexture& u = ui_[id];
+        ui::Layer layer;
+        if (!ui::fetch_layer(id, u.version, layer)) continue;
+        u.visible = layer.visible && layer.w > 0 && layer.h > 0 && layer.pixels.size() == size_t(layer.w) * layer.h;
+        if (!u.visible) continue;
+        if (!u.texture || u.w != layer.w || u.h != layer.h || u.srgb != srgb) {
+            safe_release(u.srv);
+            safe_release(u.texture);
+            D3D11_TEXTURE2D_DESC td = {};
+            td.Width = UINT(layer.w);
+            td.Height = UINT(layer.h);
+            td.MipLevels = 1;
+            td.ArraySize = 1;
+            td.Format = srgb ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_B8G8R8A8_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DYNAMIC;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            if (FAILED(device_->CreateTexture2D(&td, nullptr, &u.texture)) ||
+                FAILED(device_->CreateShaderResourceView(u.texture, nullptr, &u.srv))) {
+                safe_release(u.texture);
+                u.visible = false;
+                continue;
+            }
+            u.w = layer.w;
+            u.h = layer.h;
+            u.srgb = srgb;
+        }
+        D3D11_MAPPED_SUBRESOURCE m = {};
+        if (FAILED(context_->Map(u.texture, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            u.visible = false;
+            continue;
+        }
+        const size_t row = size_t(layer.w) * 4;
+        for (int y = 0; y < layer.h; ++y) {
+            std::memcpy(static_cast<uint8_t*>(m.pData) + size_t(y) * m.RowPitch, layer.pixels.data() + size_t(y) * layer.w, row);
+        }
+        context_->Unmap(u.texture, 0);
+        u.x = layer.x;
+        u.y = layer.y;
+    }
+}
+
+void Renderer::draw_ui(uint32_t width, uint32_t height) {
+    ID3D11DeviceContext* c = context_;
+    const float W = float(width), H = float(height);
+    bool any = false;
+    for (const auto& u : ui_) any = any || (u.visible && u.srv);
+    if (!any) return;
+    c->OMSetDepthStencilState(depth_off_, 0);
+    for (const auto& u : ui_) {
+        if (!u.visible || !u.srv) continue;
+        const float sx = float(u.w) / W * 2.0f, sy = float(u.h) / H * 2.0f;
+        const float cx = (float(u.x) + float(u.w) * 0.5f) / W * 2.0f - 1.0f;
+        const float cy = 1.0f - (float(u.y) + float(u.h) * 0.5f) / H * 2.0f;
+        PanelConstants pc = {};
+        XMStoreFloat4x4(&pc.wvp, XMMATRIX(sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, 0, 0, cx, cy, 0, 1));
+        pc.params[0] = 1.0f;
+        pc.tex_size[0] = float(u.w);
+        pc.tex_size[1] = float(u.h);
+        pc.tex_size[2] = 1.0f / float(u.w);
+        pc.tex_size[3] = 1.0f / float(u.h);
+        D3D11_MAPPED_SUBRESOURCE m = {};
+        if (SUCCEEDED(c->Map(constant_buffer_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+            std::memcpy(m.pData, &pc, sizeof(pc));
+            c->Unmap(constant_buffer_, 0);
+        }
+        c->PSSetShaderResources(0, 1, &u.srv);
         c->Draw(4, 0);
     }
 }
@@ -794,10 +876,13 @@ void Renderer::on_present(IDXGISwapChain* swap_chain) {
             upload_slots(base, srgb);
         }
     }
+    upload_ui(srgb);
+    bool ui_visible = false;
+    for (const auto& u : ui_) ui_visible = ui_visible || u.visible;
 
     SceneSnapshot snap;
     if (!SceneBuffer::instance().get(config().camera_latency_frames, snap) ||
-        (snap.panel_count == 0 && !snap.screen_cursor_visible && !snap.flat_desktop)) {
+        (snap.panel_count == 0 && !snap.screen_cursor_visible && !snap.flat_desktop && !ui_visible)) {
         back_buffer->Release();
         return;
     }

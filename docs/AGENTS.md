@@ -148,6 +148,11 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   ["drive_c/users/steamuser/Documents/Rockstar Games/GTA V"]}'`), copiar con
   `cp -a --reflink=always` `271590-mods/files` y `prefix/0` (btrfs: instantáneo, sin espacio),
   `GTA_INSTANCE=X scripts/bc250_gta.sh ...`, y al final `ludora test_instance_delete 271590 name=X`.
+- Modo escritorio por defecto = `Style=3d` (GTA como escritorio, barra de tareas tipo Windows,
+  HUD oculto solo en modo escritorio). El usuario rechazó el escritorio plano con fondo
+  (`Style=flat`), que queda como opción. Para probar el menú: entrar en modo escritorio, cursor
+  a la esquina inferior izquierda (muchos `mousemove -60 40`) y luego `+25 -22` cae en Inicio;
+  `ydotool type` escribe en el buscador e Intro (`hold/release 28`) lanza.
 - Escritorio plano: ydotool mueve el raw input ~0,9:1 (la segunda tanda de un arrastre sí cuadra
   1:1); apuntar con pasos pequeños y comprobar con captura. `ydotool click 0xC0` pulsa y suelta en
   el mismo frame: el plugin lo recupera con los flags de botón de `WM_INPUT`

@@ -62,6 +62,14 @@ pub const FRAME_HEADER_SIZE: usize = 64;
 pub const PIXEL_BUFFER_STRIDE: usize = 8_298_496;
 pub const TOTAL_SIZE: usize = PIXEL_AREA_OFFSET + MAX_SLOTS * BUFFERS_PER_SLOT * PIXEL_BUFFER_STRIDE;
 
+// Catálogo de aplicaciones para el menú Inicio de GTA (hueco libre entre la cola y los píxeles).
+// Cabecera de 64 B: seq (seqlock: impar = escribiendo; par = generación) y count; después
+// `count` nombres UTF-8 de APP_NAME_SIZE bytes terminados en 0. El índice es el de SPAWN_APP.
+pub const APP_TABLE_OFFSET: usize = 0xB000;
+pub const APP_TABLE_HEADER_SIZE: usize = 64;
+pub const APP_NAME_SIZE: usize = 96;
+pub const MAX_APPS: usize = crate::apps::MAX_APPS;
+
 // Triple buffer
 pub const TB_INDEX_MASK: u32 = 0x3;
 pub const TB_NEW_FRAME: u32 = 0x4;
@@ -93,6 +101,8 @@ pub const EV_RESIZE: u32 = 8; // slot, code = ancho px, value = alto px
 pub const EV_POINTER_LEAVE: u32 = 9;
 
 pub const SPAWN_TERMINAL: u32 = 0;
+/// EV_SPAWN con code = SPAWN_APP: value = índice en el catálogo, slot = su generación (seq).
+pub const SPAWN_APP: u32 = 1;
 
 pub const KEY_SCANCODE_MASK: u32 = 0xFF;
 pub const KEY_EXTENDED_FLAG: u32 = 0x100;
@@ -208,6 +218,8 @@ pub struct IpcEvent {
 // ---------------------------------------------------------------------------------------
 const _: () = {
     assert!(size_of::<IpcHeader>() == HEADER_SIZE);
+    assert!(EVENT_RING_OFFSET + EVENT_RING_HEADER_SIZE + EVENT_RING_CAPACITY as usize * EVENT_SIZE <= APP_TABLE_OFFSET);
+    assert!(APP_TABLE_OFFSET + APP_TABLE_HEADER_SIZE + MAX_APPS * APP_NAME_SIZE <= PIXEL_AREA_OFFSET);
     assert!(offset_of!(IpcHeader, magic) == 0);
     assert!(offset_of!(IpcHeader, version) == 4);
     assert!(offset_of!(IpcHeader, header_size) == 8);
@@ -351,6 +363,7 @@ impl IpcRegion {
             ptr::write_bytes(self.base.add(4), 0, HEADER_SIZE - 4);
             ptr::write_bytes(self.base.add(SLOT_TABLE_OFFSET), 0, MAX_SLOTS * SLOT_SIZE);
             ptr::write_bytes(self.base.add(EVENT_RING_OFFSET), 0, EVENT_RING_HEADER_SIZE);
+            ptr::write_bytes(self.base.add(APP_TABLE_OFFSET), 0, APP_TABLE_HEADER_SIZE);
         }
 
         let h = self.header();
@@ -483,6 +496,39 @@ impl IpcRegion {
             return None;
         }
         Some((w.min(MAX_WIDTH as u32) as i32, ht.min(MAX_HEIGHT as u32) as i32))
+    }
+
+    /// Publica el catálogo de aplicaciones (bajo seqlock). Devuelve su generación.
+    pub fn write_app_table(&self, names: &[String]) -> u32 {
+        // SAFETY: cabecera y nombres dentro del hueco APP_TABLE (comprobado en const); GTA
+        // solo lee y reintenta si la secuencia es impar o cambia mientras lee.
+        let seq = unsafe { &*(self.base.add(APP_TABLE_OFFSET) as *const AtomicU32) };
+        let count = unsafe { &*(self.base.add(APP_TABLE_OFFSET + 4) as *const AtomicU32) };
+        let start = seq.load(Ordering::Relaxed) | 1;
+        seq.store(start, Ordering::Relaxed);
+        fence(Ordering::Release);
+        let n = names.len().min(MAX_APPS);
+        for (i, name) in names.iter().take(n).enumerate() {
+            let mut bytes = [0u8; APP_NAME_SIZE];
+            // Recorta en un límite de carácter para no partir UTF-8.
+            let mut end = name.len().min(APP_NAME_SIZE - 1);
+            while !name.is_char_boundary(end) {
+                end -= 1;
+            }
+            bytes[..end].copy_from_slice(&name.as_bytes()[..end]);
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    self.base.add(APP_TABLE_OFFSET + APP_TABLE_HEADER_SIZE + i * APP_NAME_SIZE),
+                    APP_NAME_SIZE,
+                );
+            }
+        }
+        count.store(n as u32, Ordering::Relaxed);
+        fence(Ordering::Release);
+        let generation = start.wrapping_add(1);
+        seq.store(generation, Ordering::Release);
+        generation
     }
 
     /// Asigna el slot a una ventana nueva: incrementa la generación para que GTA

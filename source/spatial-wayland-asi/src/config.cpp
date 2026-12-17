@@ -138,8 +138,9 @@ void load_config(HMODULE module) {
     }
     {
         char style[16] = {};
-        GetPrivateProfileStringA("Desktop", "Style", "flat", style, sizeof(style), ini);
-        c.desktop_flat = !(style[0] == '3' || style[0] == 'd' || style[0] == 'D');
+        GetPrivateProfileStringA("Desktop", "Style", "3d", style, sizeof(style), ini);
+        c.desktop_flat = style[0] == 'f' || style[0] == 'F' || style[0] == 'p' || style[0] == 'P';
+        c.hide_hud = GetPrivateProfileIntA("Desktop", "HideHud", 1, ini) != 0;
         GetPrivateProfileStringA("Desktop", "Wallpaper", "auto", c.wallpaper, sizeof(c.wallpaper), ini);
         if (char* semi = std::strchr(c.wallpaper, ';')) *semi = '\0';
         for (size_t i = std::strlen(c.wallpaper); i > 0 && (c.wallpaper[i - 1] == ' ' || c.wallpaper[i - 1] == '\t'); --i) {

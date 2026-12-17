@@ -35,6 +35,15 @@ bool take_raw_mouse(int& dx, int& dy);
 // detecta clics tan rápidos que pulsan y sueltan entre dos sondeos.
 uint32_t take_raw_presses();
 
+// Captura de texto (buscador del menú Inicio): mientras está activa, los caracteres (WM_CHAR,
+// incluidos 0x08 retroceso, 0x0D Intro y 0x1B Esc) y las flechas (kTextUp/kTextDown) se
+// guardan aquí en vez de ir a una ventana.
+constexpr wchar_t kTextUp = 0xE000;
+constexpr wchar_t kTextDown = 0xE001;
+void set_text_capture(bool on);
+// Copia hasta `cap` caracteres pendientes; devuelve cuántos.
+int take_text(wchar_t* out, int cap);
+
 uint32_t take_hotkeys();
 bool f11_held();
 bool shift_held();

@@ -88,6 +88,13 @@ siguen vivas. La colocación 3D se guarda en el propio slot y el plugin la recup
 - `Header.work_width/height` (120‥127): área de trabajo del escritorio plano (back buffer menos
   la barra de tareas). El compositor la usa como tamaño de las ventanas maximizadas.
 
+**Catálogo de aplicaciones** (`0xB000`, hueco libre entre la cola y los píxeles): cabecera de
+64 B (`seq` seqlock, impar = escribiendo, par = generación; `count`) y `count` nombres UTF-8 de
+96 B. El compositor lo rellena con los `.desktop` visibles (`apps.rs`: usuario, sistema y
+flatpak; sin `NoDisplay`/`Hidden`/`Terminal`; nombre en español si lo hay) al arrancar y cada
+minuto. GTA lanza con `SPAWN` `code` 1, `value` = índice y `slot` = generación (si no coincide,
+el compositor no lanza nada).
+
 ## Eventos (GTA → compositor)
 
 | type | nombre          | campos                                                    |
@@ -97,7 +104,7 @@ siguen vivas. La colocación 3D se guarda en el propio slot y el plugin la recup
 | 3    | POINTER_AXIS    | `code` 0 vertical / 1 horizontal, `delta` en pasos de rueda |
 | 4    | KEY             | `code` = scancode set1 \| extended<<8 \| VK<<16, `value` 1/0 |
 | 5    | FOCUS           | `slot` o `0xFFFFFFFF`                                     |
-| 6    | SPAWN           | `code` 0 = terminal configurada                           |
+| 6    | SPAWN           | `code` 0 = terminal configurada; 1 = app del catálogo (`value` índice, `slot` generación) |
 | 7    | CLOSE           | `slot` → `xdg_toplevel.close`                             |
 | 8    | RESIZE          | `slot`, `code` ancho px, `value` alto px                  |
 | 9    | POINTER_LEAVE   | —                                                         |
@@ -108,6 +115,7 @@ siguen vivas. La colocación 3D se guarda en el propio slot y el plugin la recup
 |---|---|---|
 | Script (fibra de ScriptHookV) | nativos de cámara/jugador, raycast, teclas F, colocación, eventos de ratón | metadatos, bloque de colocación, cola |
 | Render (callback de Present) | consume el triple buffer, sube texturas, dibuja (paneles 3D o el escritorio plano: fondo, ventanas, barra de tareas), latido | `consumer_front`, `client_heartbeat` |
+| Script: interfaz 2D (`ui.cpp`) | barra de tareas, menú Inicio y avisos dibujados por software (rectángulos propios + texto GDI), publicados como capas BGRA que el render sube solo cuando cambian | capas `ui::Layer` |
 | Carga del fondo (hilo propio, una vez) | lee el fondo de KDE (`plasma-org.kde.plasma.desktop-appletsrc` por la unidad `Z:`), lo decodifica con WIC y lo escala | píxeles en RAM; la textura la crea el render |
 | Ventana (callback de teclado de ScriptHookV + subclase propia de la ventana `grcWindow`) | detecta las teclas de `[Hotkeys]`; en modo escritorio la subclase se queda `WM_KEY*`/`WM_CHAR` antes que ScriptHookV (otros mods no los ven) y los reenvía; lee (sin consumir) `WM_INPUT` para el cursor 1:1 y los clics rápidos | cola, acumuladores de ratón |
 

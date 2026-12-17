@@ -46,6 +46,13 @@ constexpr size_t kFrameHeaderSize = 64;
 constexpr size_t kPixelBufferStride = 8298496;
 constexpr size_t kTotalSize = kPixelAreaOffset + kMaxSlots * kBuffersPerSlot * kPixelBufferStride;
 
+// Catálogo de aplicaciones del compositor (menú Inicio): cabecera de 64 B con seq (seqlock,
+// impar = escribiendo) y count, y después count nombres UTF-8 de kAppNameSize bytes.
+constexpr size_t kAppTableOffset = 0xB000;
+constexpr size_t kAppTableHeaderSize = 64;
+constexpr size_t kAppNameSize = 96;
+constexpr uint32_t kMaxApps = 160;
+
 constexpr uint32_t kTbIndexMask = 0x3;
 constexpr uint32_t kTbNewFrame = 0x4;
 
@@ -60,6 +67,9 @@ constexpr uint32_t kFrameFormatBgra8888Premult = 0;
 constexpr uint32_t kFrameFlagOpaque = 1u << 0;
 
 constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
+
+// kEvSpawn con code = kSpawnApp: value = índice del catálogo, slot = su generación (seq).
+constexpr uint32_t kSpawnApp = 1;
 
 // Bordes de GtwlSlot::resize_edges (valores de xdg_toplevel.resize_edge).
 constexpr uint32_t kEdgeTop = 1;
@@ -270,6 +280,8 @@ static_assert(offsetof(GtwlEvent, time_ms) == 28);
 static_assert(kSlotTableOffset + kMaxSlots * kSlotSize <= kEventRingOffset);
 static_assert(kEventRingOffset + kEventRingHeaderSize + kEventRingCapacity * kEventSize <= kPixelAreaOffset);
 static_assert((kEventRingCapacity & (kEventRingCapacity - 1)) == 0);
+static_assert(kEventRingOffset + kEventRingHeaderSize + kEventRingCapacity * kEventSize <= kAppTableOffset);
+static_assert(kAppTableOffset + kAppTableHeaderSize + kMaxApps * kAppNameSize <= kPixelAreaOffset);
 static_assert(kPixelBufferStride % 4096 == 0);
 static_assert(kPixelBufferStride >= kFrameHeaderSize + size_t(kMaxWidth) * kMaxHeight * 4);
 static_assert(kTotalSize == 199229440ull);

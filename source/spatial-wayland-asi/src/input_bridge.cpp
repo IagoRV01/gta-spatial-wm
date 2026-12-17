@@ -19,6 +19,16 @@ std::atomic<int> g_raw_dx{0};
 std::atomic<int> g_raw_dy{0};
 std::atomic<bool> g_raw_seen{false};
 std::atomic<uint32_t> g_raw_presses{0};
+std::atomic<bool> g_text_capture{false};
+SRWLOCK g_text_lock = SRWLOCK_INIT;
+wchar_t g_text[64];
+int g_text_count = 0;
+
+void push_text(wchar_t c) {
+    AcquireSRWLockExclusive(&g_text_lock);
+    if (g_text_count < 64) g_text[g_text_count++] = c;
+    ReleaseSRWLockExclusive(&g_text_lock);
+}
 
 // Filtro de AltGr: Windows (y Wine) envían AltGr como Ctrl izquierdo sintético + Alt
 // derecho. Si se reenviara ese Ctrl, xkb vería Ctrl+AltGr y en una terminal "AltGr+2"
@@ -166,6 +176,10 @@ LRESULT CALLBACK capture_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SYSKEYUP: {
             const BYTE vk = BYTE(wp & 0xFF);
             const bool up = ((lp >> 31) & 1) != 0;
+            if (desktop && !up && g_text_capture.load(std::memory_order_acquire)) {
+                if (vk == VK_UP) push_text(kTextUp);
+                else if (vk == VK_DOWN) push_text(kTextDown);
+            }
             if (desktop || (up && g_captured_down[vk])) {
                 g_captured_down[vk] = !up;
                 on_keyboard(DWORD(wp), WORD(lp & 0xFFFF), BYTE((lp >> 16) & 0xFF), BOOL((lp >> 24) & 1),
@@ -195,6 +209,9 @@ LRESULT CALLBACK capture_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         }
         case WM_CHAR:
+            if (desktop && g_text_capture.load(std::memory_order_acquire)) push_text(wchar_t(wp));
+            if (desktop) return 0;
+            break;
         case WM_SYSCHAR:
         case WM_DEADCHAR:
         case WM_SYSDEADCHAR:
@@ -260,6 +277,23 @@ uint32_t take_raw_presses() {
         mask = (mask & ~3u) | (l << 1) | r;
     }
     return mask;
+}
+
+void set_text_capture(bool on) {
+    g_text_capture.store(on, std::memory_order_release);
+    AcquireSRWLockExclusive(&g_text_lock);
+    g_text_count = 0;
+    ReleaseSRWLockExclusive(&g_text_lock);
+}
+
+int take_text(wchar_t* out, int cap) {
+    AcquireSRWLockExclusive(&g_text_lock);
+    const int n = g_text_count < cap ? g_text_count : cap;
+    for (int i = 0; i < n; ++i) out[i] = g_text[i];
+    for (int i = n; i < g_text_count; ++i) g_text[i - n] = g_text[i];
+    g_text_count -= n;
+    ReleaseSRWLockExclusive(&g_text_lock);
+    return n;
 }
 
 uint32_t take_hotkeys() { return g_hotkeys.exchange(0, std::memory_order_acq_rel); }
