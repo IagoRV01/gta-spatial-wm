@@ -92,14 +92,17 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
 
 - GTA V **Legacy** (app 271590) en `~/.local/share/Steam/steamapps/common/Grand Theft Auto V`
   (Wine lo ve como `S:\steamapps\...`). Steam corre en segundo plano (`-steamdeck -silent`).
-- **Ludora** (`~/ludora/ludora`, CLI de la herramienta del usuario) gestiona los mods como
-  instancias *overlay*: la instalación de Steam queda vanilla y los archivos entran solo mientras
-  dura la sesión. `mods` = montaje completo del usuario: desde el 2026-12-17 lleva SpatialWayland
-  instalado a petición suya (con `[Hotkeys]` INSERT/PAGEUP/PAGEDOWN/END); no tocar nada más sin
-  permiso. `spatialwayland` = la nuestra: solo `ScriptHookV.dll`, `dinput8.dll`,
-  `SpatialWayland.asi/.ini`. Para actualizar el plugin en `mods`: `GTA_INSTANCE=mods
-  scripts/bc250_gta.sh update` (no pisa su `.ini`).
-- Todo con `scripts/bc250_gta.sh` (usa Ludora con el entorno de la sesión gráfica, que Steam
+- **Mods del usuario = instalación real** (desde el 2026-12-17, a petición suya: "desde Steam
+  salía sin mods"). Del 16 al 17 dic vivieron en una instancia *overlay* de Ludora (`mods`) que
+  solo se aplicaba al lanzarla con Ludora, así que el botón Jugar de Steam abría GTA limpio. Ahora
+  sus archivos (Gori Online, LocalOnline, GTAResort, Menyoo, ReShade, RageOpenV + `mods/`,
+  SpatialWayland con `[Hotkeys]` INSERT/PAGEUP/PAGEDOWN/END...) están en la carpeta del juego y
+  su perfil con mods en `Documents/Rockstar Games/GTA V`. Copias: `GTA V.sin-mods-20261217`
+  (Documents limpio) y `respaldo-mods-20261217` (Majestic Upscaler, pc_settings viejo) en
+  `Documents/Rockstar Games/`. Las instancias `mods` y `spatialwayland` se borraron. Sus
+  ayudantes `~/gta-mods-dir` y `~/gta.sh` se adaptaron (copias `.bak-20261217`). No tocar sus
+  mods sin permiso; para cambiar solo el plugin: `scripts/bc250_gta.sh stop && ... update`.
+- Todo con `scripts/bc250_gta.sh` (usa Ludora `launch_game` = botón Jugar, con el entorno de la sesión gráfica, que Steam
   necesita: sin `DISPLAY`/`XAUTHORITY`/`DBUS_SESSION_BUS_ADDRESS` el juego no arranca):
   ```
   scripts/bc250_gta.sh stop && scripts/bc250_gta.sh update && scripts/bc250_gta.sh start
@@ -143,11 +146,10 @@ Clientes Wayland disponibles en la BC-250: `kwrite`, `kate`, `dolphin` (nativos)
   permiso. `scripts/bc250_unjail_gta.sh` ya no hace falta (era el arreglo temporal de pruebas).
 - Al lanzar desde `bc250.py run`, no poner el texto `GTA5.exe` en el mismo comando que
   `bc250_gta.sh start`: su `pgrep -f` encuentra el propio comando y dice "GTA ya está en marcha".
-- Para probar con sus mods sin tocar su instancia: crear otra overlay con el mismo `swap_prefix`
-  (`ludora call test_instance_create '{"app":271590,"kind":"overlay","name":"X","swap_prefix":
-  ["drive_c/users/steamuser/Documents/Rockstar Games/GTA V"]}'`), copiar con
-  `cp -a --reflink=always` `271590-mods/files` y `prefix/0` (btrfs: instantáneo, sin espacio),
-  `GTA_INSTANCE=X scripts/bc250_gta.sh ...`, y al final `ludora test_instance_delete 271590 name=X`.
+- Para probar algo sin tocar sus mods, una instancia overlay de Ludora temporal sirve
+  (`ludora call test_instance_create '{"app":271590,"kind":"overlay","name":"X"}'`, lanzar con
+  `test_instance_launch`, borrar al terminar), pero ojo: sus archivos se suman a los mods que ya
+  están en la carpeta real.
 - Vista previa de la interfaz sin GTA: copiar el catálogo de la BC-250 (`debug/ui_names.txt` con
   los nombres de `0xB000` de la shm y `debug/ui_icons.bin` = `/dev/shm/gta_wayland_icons` con
   el compositor en marcha) y `python scripts/ui_preview.py frames/x.png debug/ui.png 1 "" item3`
